@@ -80,6 +80,7 @@ def render_carpet_card(pattern: str):
     common.reset_scene()
     common.setup_cycles(720, 420, samples=40)
     bpy.context.scene.render.film_transparent = True
+    bpy.context.scene.view_settings.exposure = -1.1
     common.sky_world(sun_elevation_deg=45, sun_rotation_deg=210, strength=0.35, sun_energy=3.0)
     mat = common.make_pbr_material("C", base_tex=os.path.join(build_carpet.TEX_DIR, f"Carpet_{pattern}.png"), roughness=0.95)
     o = geo.to_blender_mesh("Carpet", build_carpet.carpet_part(phase=0.9), [mat])
@@ -91,9 +92,7 @@ def render_carpet_card(pattern: str):
     w, h = img.size
     rgba = np.array(img.pixels[:]).reshape(h, w, 4)[::-1].copy()
     bpy.data.images.remove(img)
-    # Blender は読みこんだ画像を線形の明るさにするので, sRGB へ戻す.
-    from build_courses import to_srgb
-    rgba[..., :3] = to_srgb(rgba[..., :3])
+
     folder = os.path.join(ASSETS, f"CarpetCard_{pattern}.imageset")
     os.makedirs(folder, exist_ok=True)
     common.write_png(os.path.join(folder, f"CarpetCard_{pattern}.png"), rgba)

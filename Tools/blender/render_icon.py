@@ -44,7 +44,7 @@ def main():
     common.setup_cycles(SIZE, SIZE, samples=96)
     scene = bpy.context.scene
     scene.render.film_transparent = True
-    scene.view_settings.exposure = -0.5
+    scene.view_settings.exposure = -0.95
     common.sky_world(sun_elevation_deg=50, sun_rotation_deg=-40)
     common.add_camera((0.5, -2.6, 1.7), (0.0, 0.0, -0.05), lens=40)
     path = os.path.join(REPO, "Tools", "blender", "build", "icon_plane.png")

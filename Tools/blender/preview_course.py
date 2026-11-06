@@ -353,6 +353,9 @@ def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, pla
     lens = 18.0 / math.tan(math.radians(FOV_DEG / 2))
     if camera_override is not None:
         cam_pos, look, lens = camera_override(plane_pos, f)
+    # 空のドームはカメラについていく(ゲームと同じ). ワールドの終わりの方でも空が切れない.
+    if "Sky" in bpy.data.objects:
+        bpy.data.objects["Sky"].location = rk_to_bl(cam_pos)
     add_clouds(data, cam_pos)
 
     w, h = size or ((960, 540) if quick else (1600, 900))
