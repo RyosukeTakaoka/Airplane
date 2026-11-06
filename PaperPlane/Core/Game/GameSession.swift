@@ -34,6 +34,8 @@ struct GameSession {
         case crashed(CourseWorld.Surface)
         /// 木・岩・柱などにぶつかった.
         case hitObstacle
+        /// チェックポイントのゲート(またはワープの輪)を通らなかった.
+        case missedGate
     }
 
     /// 1 つの区間の結果.
@@ -365,8 +367,26 @@ struct GameSession {
         score.distance = max(score.distance, world.distance(of: state.position))
         score.flightTime = time
 
-        // 区間を抜けた → 次の区間がチェックポイントになる.
-        while section < sections.count - 1, state.position.z < sections[section].zEnd {
+        // 区間の終わりのゲート: 通れば次の区間がチェックポイントになる. 外を通ったら失敗.
+        if section < sections.count - 1, let gate = gate(after: section) {
+            switch Self.cross(gate, from: before, to: state.position) {
+            case .inside:
+                events.append(.sectionCleared(finishSection()))
+                section += 1
+                sectionTime = 0
+                sectionStartScore = score
+                sectionStartCombo = combo
+                collectedThisSection = []
+                events.append(.checkpoint(section: section))
+            case .outside:
+                events += fail(.missedGate)
+                return events
+            case .none:
+                break
+            }
+        }
+        // ゲートの無いワールド(テスト用など)は, z で区間を進める.
+        while world.data.gates == nil, section < sections.count - 1, state.position.z < sections[section].zEnd {
             events.append(.sectionCleared(finishSection()))
             section += 1
             sectionTime = 0
@@ -376,13 +396,21 @@ struct GameSession {
             events.append(.checkpoint(section: section))
         }
 
-        // 最後の区間: ワープの輪(ゴール)の面を越えたらワールドクリア.
-        if section == sections.count - 1, crossedFinish(from: before, to: state.position) {
-            score.finished = true
-            events.append(.sectionCleared(finishSection()))
-            phase = .cleared
-            events.append(.cleared)
-            return events
+        // 最後の区間: ワープの輪(ゴール)を通ったらワールドクリア. 外を通ったら失敗.
+        if section == sections.count - 1 {
+            switch Self.cross(world.data.finish, from: before, to: state.position) {
+            case .inside:
+                score.finished = true
+                events.append(.sectionCleared(finishSection()))
+                phase = .cleared
+                events.append(.cleared)
+                return events
+            case .outside:
+                events += fail(.missedGate)
+                return events
+            case .none:
+                break
+            }
         }
 
         // 障害物.
@@ -401,8 +429,8 @@ struct GameSession {
             if tuning.canSkid, !wall, !sink, !tooSlow {
                 // 軽く触れただけ: すべって, はねて, 飛び続ける.
                 state.position.y = floor + 0.15
-                state.velocity.y = max(1.6, -state.velocity.y * 0.25)
-                let flat = state.velocity.horizontal * 0.94
+                state.velocity.y = max(1.4, -state.velocity.y * 0.25)
+                let flat = state.velocity.horizontal * 0.985
                 state.velocity = Vec3(flat.x, state.velocity.y, flat.z)
                 state.pitch = max(state.pitch, 0.06)
                 if time - lastTouch > 0.4 { events.append(.touchedGround(surface)) }
@@ -436,13 +464,24 @@ struct GameSession {
         return result
     }
 
-    /// ゴール(ワープの輪)の面を越えたか. ワープの輪は大きいので, 近くを通れば越えたことにする.
-    private func crossedFinish(from a: Vec3, to b: Vec3) -> Bool {
-        let f = world.data.finish
-        let c = vec(f.p), n = vec(f.f).normalized()
+    /// 区間 i の終わりのゲート.
+    func gate(after i: Int) -> CourseData.Finish? {
+        guard let gates = world.data.gates, i < gates.count else { return nil }
+        return gates[i]
+    }
+
+    enum Crossing { case none, inside, outside }
+
+    /// ゲート(大きな輪)の面を越えたか. ゲートは大きく, 近くを通れば通ったことにする
+    /// (横は半径の 2.8 倍, 上下は 1.9 倍まで). 遠く(80m より先)を越えたのは数えない.
+    static func cross(_ g: CourseData.Finish, from a: Vec3, to b: Vec3) -> Crossing {
+        let c = vec(g.p), n = vec(g.f).normalized()
         let da = (a - c).dot(n), db = (b - c).dot(n)
-        guard da < 0, db >= 0 else { return false }
+        guard da < 0, db >= 0 else { return .none }
         let hit = a + (b - a) * (da / (da - db))
-        return (hit - c).horizontal.length < max(f.r * 6, 60)
+        let d = hit - c
+        if d.horizontal.length > 80 { return .none }
+        let inside = d.horizontal.length < max(g.r * 2.8, 18) && abs(d.y) < max(g.r * 1.9, 12)
+        return inside ? .inside : .outside
     }
 }

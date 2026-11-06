@@ -96,13 +96,15 @@ final class FlightModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(c.rollResponse, 4.0)
     }
 
-    /// 何もしないと, 高いところからでも, いつかは降りてしまう.
+    /// むずかしい(紙飛行機と同じ)は, 何もしないと降りてしまう. ふつうは魔法の力で, ずっと遠くまで.
     func testHandsOffGlide() {
         let world = flatWorld(startHeight: 40)
-        let r = fly(in: world, pilot: nil)
-        print("hands-off carpet: distance=\(Int(r.distance))m time=\(String(format: "%.1f", r.time))s")
-        XCTAssertTrue(r.isOver)
-        XCTAssertGreaterThan(r.distance, 300)
+        let hard = fly(in: world, pilot: nil, tuning: FlightTuning(difficulty: .hard))
+        let normal = fly(in: world, pilot: nil, maxTime: 600)
+        print("hands-off: hard=\(Int(hard.distance))m normal=\(Int(normal.distance))m")
+        XCTAssertTrue(hard.isOver)
+        XCTAssertGreaterThan(hard.distance, 300)
+        XCTAssertGreaterThan(normal.distance, hard.distance * 2, "the magic push keeps the carpet going")
     }
 
     /// むずかしい: 前と同じように, 上へなぞりっぱなしで失速する. 機首を下げれば戻る.
@@ -171,8 +173,9 @@ final class FlightModelTests: XCTestCase {
 
     func testUpdraftLifts() {
         let updraft = CourseData.Updraft(p: [0, 0, -150], r: 10, top: 80, strength: 7)
-        let calm = fly(in: flatWorld(startHeight: 30), pilot: nil)
-        let windy = fly(in: flatWorld(startHeight: 30, updrafts: [updraft]), pilot: nil)
+        let hard = FlightTuning(difficulty: .hard)
+        let calm = fly(in: flatWorld(startHeight: 30), pilot: nil, tuning: hard)
+        let windy = fly(in: flatWorld(startHeight: 30, updrafts: [updraft]), pilot: nil, tuning: hard)
         XCTAssertGreaterThan(windy.distance, calm.distance + 20)
     }
 
@@ -269,9 +272,6 @@ final class SessionRuleTests: XCTestCase {
 
     func testObstacleFails() {
         let wall = CourseData.Obstacle(p: [0, 0, -120], r: 6, top: 200, shape: nil, a: nil, b: nil, bottom: -10)
-        let (s, fails) = flyWorld(threeSections(obstacles: [wall]), maxTime: 20)
-        XCTAssertGreaterThan(fails, 0)
-        _ = s
         var t = GameSession(spec: .carpet, world: threeSections(obstacles: [wall]))
         _ = t.launch(power: 1)
         while !t.isOver { _ = t.advance(by: 1 / 60, input: .neutral) }

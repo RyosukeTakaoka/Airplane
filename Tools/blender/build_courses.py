@@ -43,6 +43,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 import common  # noqa: E402
 import geo  # noqa: E402
+import layout as layout_mod  # noqa: E402
 import props  # noqa: E402
 from course_defs import COURSES, CourseDef, by_id  # noqa: E402
 from geo import Part  # noqa: E402
@@ -193,20 +194,31 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     if name == "Bush":
         w = ok & (slope < 0.5)
         return w
+    if name == "GrassTuft":
+        return ok & (slope < 0.6) & (d > 7.0)
+    if name == "LanternGround":
+        return ok & (slope < 0.4) & (d > 6.5) & (d < 16.0)
+    if name in ("IceBlock", "LogPile"):
+        return ok & (slope < 0.35) & (d > 10.0)
+    if name == "IceCrystal":
+        return ok & (slope < 1.2) & (rel > 2.0)
     # 木.
-    w = ok & (slope < (0.9 if kind == "valley" else 0.45))
-    if kind == "river":
-        w &= rel > 5.0                         # 崖の上の台地にだけ
+    w = ok & (slope < (0.9 if kind in ("valley", "icecanyon") else 0.45))
+    if kind in ("river", "jungle"):
+        w &= rel > (5.0 if kind == "river" else 3.0)   # 崖の上の台地にだけ
     elif kind == "valley":
         w &= (rel > 3.0) & (rel < 95.0)
     elif kind == "coast":
         w &= h < 45.0
-    elif kind == "lake":
-        w &= d > 12.0
+    elif kind in ("lake", "savanna"):
+        w &= d > (12.0 if kind == "lake" else 16.0)
+    elif kind in ("forest", "hills", "meadow"):
+        w &= d > (10.0 if kind == "forest" else 14.0)
     return w
 
 
-MAX_PER_CHUNK = {"Bush": 40, "RockA": 16, "RockB": 16, "default": 55}
+MAX_PER_CHUNK = {"Bush": 40, "RockA": 16, "RockB": 16, "GrassTuft": 90, "LanternGround": 10, "IceBlock": 10,
+                 "LogPile": 6, "default": 55}
 
 
 def place_props(terrain: Terrain, lib: PropLibrary, z_max: float, z_min: float, rng):
@@ -221,9 +233,9 @@ def place_props(terrain: Terrain, lib: PropLibrary, z_max: float, z_min: float, 
     sun_xz = np.array([math.sin(sun_az), -math.cos(sun_az)])
     shadow_len = 1.0 / max(math.tan(math.radians(c.sun_elevation)), 0.35)
     for name, density in c.props:
-        if name == "CloudTower":
+        if name == "CloudTower" or name in props.PLACED_PROPS:
             continue
-        info = props.PROP_INFO[name]
+        info = props.PROP_INFO["TreePine" if name == "TreePineSnow" else name]
         spacing = info["spacing"] / math.sqrt(max(density, 0.05))
         xs = np.arange(-INNER_HALF_WIDTH + 10, INNER_HALF_WIDTH - 10, spacing)
         zs = np.arange(z_max - spacing / 2, z_min, -spacing)
@@ -252,7 +264,7 @@ def place_props(terrain: Terrain, lib: PropLibrary, z_max: float, z_min: float, 
             idx = idx[order[:cap]]
         for i in idx:
             variant = name
-            if name == "TreePine" and (h[i] - terrain.base_level(np.array([gz[i]]))[0]) > 55.0:
+            if name == "TreePine" and c.kind == "valley" and (h[i] - terrain.base_level(np.array([gz[i]]))[0]) > 55.0:
                 variant = "TreePineSnow"
             k, _part = lib.pick(variant, rng)
             scale = 0.8 + rng.random() * 0.5
@@ -350,9 +362,10 @@ def flat_water_part(x_half: float, z_max: float, z_min: float, y: float = 0.0) -
     return Part(v, t, n, uv)
 
 
-def build_course(course: CourseDef, lib: PropLibrary) -> dict:
+def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False) -> dict:
     terrain = Terrain(course)
     rng = np.random.default_rng(course.seed + 7)
+    lay = layout_mod.Layout(course, terrain, np.random.default_rng(course.seed + 13)).build()
     total = course.length + Z_START + END_MARGIN
     n_chunks = int(math.ceil(total / CHUNK_LENGTH))
     chunks = []
@@ -365,11 +378,13 @@ def build_course(course: CourseDef, lib: PropLibrary) -> dict:
         xs = -INNER_HALF_WIDTH + (np.arange(TEX_W) + 0.5) * px
         zs = z_max - (np.arange(TEX_H) + 0.5) * pz
         X, Z = np.meshgrid(xs, zs)
-        color = paint(terrain, X, Z, (pz, px))
         placed, shadows = place_props(terrain, lib, z_max, z_min, rng)
-        splat_shadows(color, shadows, -INNER_HALF_WIDTH, z_max, px, pz)
+        placed += [p for p in lay.extra_props if z_min <= p[4] < z_max]
         name = f"{course.id}_{i}"
-        save_jpeg(os.path.join(GROUND_DIR, f"{name}.jpg"), to_srgb(color))
+        if not skip_images:
+            color = paint(terrain, X, Z, (pz, px))
+            splat_shadows(color, shadows, -INNER_HALF_WIDTH, z_max, px, pz)
+            save_jpeg(os.path.join(GROUND_DIR, f"{name}.jpg"), to_srgb(color))
         chunks.append(dict(texture=name, zMax=z_max, zMin=z_min, props=placed))
         prop_count += len(placed)
 
@@ -379,10 +394,10 @@ def build_course(course: CourseDef, lib: PropLibrary) -> dict:
     fx = np.linspace(-FAR_HALF_WIDTH, FAR_HALF_WIDTH, 512)
     fz = np.linspace(far_z_max, far_z_min, 1024)
     FX, FZ = np.meshgrid(fx, fz)
-    far_color = paint(terrain, FX, FZ, ((far_z_max - far_z_min) / 1024, 2 * FAR_HALF_WIDTH / 512), detail=False)
-    save_jpeg(os.path.join(GROUND_DIR, f"{course.id}_far.jpg"), to_srgb(far_color), quality=85)
-
-    save_jpeg(os.path.join(TEX_DIR, f"Rock_{course.id}.jpg"), to_srgb(rock_texture(course)), quality=88)
+    if not skip_images:
+        far_color = paint(terrain, FX, FZ, ((far_z_max - far_z_min) / 1024, 2 * FAR_HALF_WIDTH / 512), detail=False)
+        save_jpeg(os.path.join(GROUND_DIR, f"{course.id}_far.jpg"), to_srgb(far_color), quality=85)
+        save_jpeg(os.path.join(TEX_DIR, f"Rock_{course.id}.jpg"), to_srgb(rock_texture(course)), quality=88)
 
     os.makedirs(COURSE_DIR, exist_ok=True)
     write_heightfield(os.path.join(COURSE_DIR, f"{course.id}.height"),
@@ -394,7 +409,7 @@ def build_course(course: CourseDef, lib: PropLibrary) -> dict:
                       -FAR_HALF_WIDTH, far_z_max, FAR_CELL,
                       int(round(2 * FAR_HALF_WIDTH / FAR_CELL)) + 1, int(round((far_z_max - far_z_min) / FAR_CELL)) + 1)
 
-    data = course_json(course, terrain, chunks, rng)
+    data = course_json(course, terrain, chunks, rng, lay)
     data["farZ"] = [far_z_max, far_z_min]
     with open(os.path.join(COURSE_DIR, f"{course.id}.json"), "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
@@ -414,68 +429,36 @@ def floor_along(terrain: Terrain, x: float, z: float, radius: float = 5.0) -> fl
     return float(np.max(terrain.collision_height(x + ox, z + oz)))
 
 
-ALTITUDE = {  # 川面(または海面)からの, おすすめの飛ぶ高さ (基本, 上下のゆれ)
-    "river": (9.0, 4.0),
-    "valley": (20.0, 9.0),
-    "coast": (15.0, 5.0),
-    "lake": (13.0, 4.0),
-    "clouds": (24.0, 10.0),
-}
-START_ALTITUDE = {"river": 26.0, "valley": 48.0, "coast": 32.0, "lake": 24.0, "clouds": 34.0}
-
-
-def course_json(course: CourseDef, terrain: Terrain, chunks, rng) -> dict:
+def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
     L = course.length
-
-    def px(z):
-        return float(terrain.path_x(np.array([z]))[0])
-
-    def forward(z):
-        dxdz = (px(z - 1.0) - px(z + 1.0)) / 2.0
-        f = np.array([dxdz, 0.0, -1.0])
-        return f / np.linalg.norm(f)
-
-    base, swing = ALTITUDE[course.kind]
-    rings = []
-    z = -95.0
-    k = 0
-    while z > -L + 40:
-        lateral = math.sin(k * 1.3 + 0.4) * 7.0
-        f = forward(z)
-        right = np.array([-f[2], 0.0, f[0]])
-        x = px(z) + lateral * right[0]
-        zz = z + lateral * right[2]
-        level = float(terrain.base_level(np.array([zz]))[0])
-        y = level + base + swing * math.sin(k * 0.7)
-        # 最初の数個はスタートの高さからなだらかに下りる.
-        start_y = START_ALTITUDE[course.kind] + float(terrain.collision_height(np.array([0.0]), np.array([0.0]))[0]) * (course.kind == "lake")
-        blend = min(1.0, k / 4.0)
-        y = start_y * (1 - blend) * 0.9 + y * (blend + (1 - blend) * 0.1)
-        radius = 2.7
-        y = max(y, floor_along(terrain, x, zz, 6.0) + radius + 3.0)
-        kind = "boost" if k % 5 == 4 else "normal"
-        rings.append(dict(p=[round(x, 2), round(y, 2), round(zz, 2)], f=[round(v, 4) for v in f],
-                          r=radius, kind=kind))
-        z -= 72.0 + rng.random() * 18.0
-        k += 1
+    px, forward = lay.px, lay.forward
+    base, swing = lay.base, lay.swing
 
     finish_z = -L
-    fy = max(float(terrain.base_level(np.array([finish_z]))[0]) + base, floor_along(terrain, px(finish_z), finish_z, 8.0) + 9.0)
+    fy = max(lay.ref(finish_z) + base + 4.0, lay.floor(px(finish_z), finish_z, 8.0) + 10.0)
     finish = dict(p=[round(px(finish_z), 2), round(fy, 2), finish_z], f=[round(v, 4) for v in forward(finish_z)], r=7.5)
 
-    # 上昇気流: 飛ぶ道の上に約 190m ごと(少しだけ左右にずらす). 平らなコースでは
+    # 上昇気流: 飛ぶ道の上に約 190m ごと(夜の森は 110m ごと・強め). 平らなコースでは
     # リングと上昇気流だけが高さを取り戻す手段なので, 道の上に置いて通りやすくする.
     updrafts = []
-    for j, uz in enumerate(np.arange(-150.0, -L + 80, -190.0)):
+    focus = course.features.get("updraft_focus", False)
+    step = 110.0 if focus else 190.0
+    for j, uz in enumerate(np.arange(-150.0, -L + 80, -step)):
         f = forward(uz)
         right = np.array([-f[2], 0.0, f[0]])
         off = 5.0 * (1 if j % 2 == 0 else -1)
         ux = px(uz) + off * right[0]
         uzz = uz + off * right[2]
         bottom = float(terrain.collision_height(np.array([ux]), np.array([uzz]))[0])
-        top = float(terrain.base_level(np.array([uzz]))[0]) + base + swing + 22.0
+        top = lay.ref(uzz) + base + swing + (30.0 if focus else 22.0)
         updrafts.append(dict(p=[round(ux, 2), round(bottom, 2), round(float(uzz), 2)], r=12.0,
-                             top=round(top, 2), strength=6.5))
+                             top=round(top, 2), strength=8.0 if focus else 6.5))
+    if focus:
+        # 光の柱のすぐ先には, 高い輪(柱で上がらないと届かない).
+        for u in updrafts[1::2]:
+            z = u["p"][2] - 45.0
+            if z > -L + 60:
+                lay.add_ring(lay.point(z, 0.0, base + 16.0), z, 2.9, "boost")
     if course.kind == "coast":
         # 崖ぞいの上昇気流(海からの風が崖に当たって上へ). 道から少し陸側.
         for uz in np.arange(-260.0, -L + 100, -380.0):
@@ -485,7 +468,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng) -> dict:
                                  top=round(base + swing + 30.0, 2), strength=7.5))
 
     clouds = []
-    n_clouds = 46 if course.kind != "clouds" else 70
+    n_clouds = 60 if course.kind != "clouds" else 90
     for j in range(n_clouds):
         cz = 120.0 - rng.random() * (L + 900.0)
         cx = px(min(cz, 0.0)) + (rng.random() - 0.5) * 1300.0
@@ -495,26 +478,29 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng) -> dict:
             if abs(cx - px(min(cz, 0.0))) < 60 and y < 40:
                 cx += 90.0 * (1 if rng.random() < 0.5 else -1)
         else:
-            y = 140.0 + rng.random() * 140.0 + float(terrain.base_level(np.array([min(cz, 0.0)]))[0])
+            y = 140.0 + rng.random() * 140.0 + lay.ref(min(cz, 0.0))
             size = 70.0 + rng.random() * 110.0
         clouds.append(dict(p=[round(cx, 1), round(y, 1), round(cz, 1)], w=round(size, 1),
                            v=int(rng.integers(0, 4))))
 
-    sx = 0.0
-    sz = 0.0
-    sy = float(terrain.collision_height(np.array([sx]), np.array([sz]))[0]) * (course.kind == "lake") + START_ALTITUDE[course.kind]
     pal = course.palette
     water = pal.get("bed_shallow", (0.3, 0.6, 0.7))
-    path = [[round(px(z), 2), round(float(terrain.base_level(np.array([z]))[0]), 2), round(float(z), 1)]
+    path = [[round(px(z), 2), round(lay.ref(float(z)), 2), round(float(z), 1)]
             for z in np.arange(Z_START, -L - END_MARGIN, -20.0)]
-    return dict(
+    river_kinds = ("river", "valley", "jungle", "savanna", "icecanyon")
+    water_kind = "river" if course.kind in river_kinds else "flat" if course.kind in ("coast", "lake") else "none"
+    obstacles = [dict(p=[round(tx, 2), 0.0, round(tz, 2)], r=round(r * 0.85, 2), top=round(th, 2))
+                 for tx, tz, r, th in terrain.towers] + lay.obstacles
+    lay._fix_rings()
+    rings = sorted(lay.rings, key=lambda r: -r["p"][2])
+    data = dict(
         id=course.id,
         title=course.title,
         subtitle=course.subtitle,
-        version=1,
+        version=2,
         length=L,
         kind=course.kind,
-        start=dict(p=[sx, round(sy, 2), sz], f=[round(v, 4) for v in forward(0.0)]),
+        start=lay.start_placement(),
         rings=rings,
         finish=finish,
         updrafts=updrafts,
@@ -522,19 +508,26 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng) -> dict:
         path=path,
         chunks=chunks,
         far=f"{course.id}_far",
-        obstacles=[dict(p=[round(tx, 2), 0.0, round(tz, 2)], r=round(r * 0.85, 2), top=round(th, 2))
-                   for tx, tz, r, th in terrain.towers],
+        obstacles=obstacles,
         sky=f"Sky_{course.id}",
         rock=f"Rock_{course.id}",
         sun=dict(azimuth=course.sun_azimuth, elevation=course.sun_elevation,
                  color=list(course.sun_color), intensity=course.sun_intensity),
         ambient=course.ambient_intensity,
         fog=dict(color=list(course.fog_color), start=course.fog_start, end=course.fog_end),
-        water=dict(color=[round(c * 0.8, 3) for c in water], kind=("river" if course.kind in ("river", "valley")
-                                                                    else "none" if course.kind == "clouds" else "flat")),
+        water=dict(color=[round(c * 0.8, 3) for c in water], kind=water_kind),
         heightfield=f"{course.id}",
         farHeightfield=f"{course.id}_far",
+        sections=lay.sections,
+        gates=lay.gates(),
+        collectibles=lay.collectibles,
+        winds=lay.winds,
     )
+    if course.features.get("low"):
+        data["lowBonus"] = True
+    if course.features.get("ambient"):
+        data["ambientFX"] = course.features["ambient"]
+    return data
 
 
 def write_heightfield(path: str, fn, x0: float, z0: float, cell: float, cols: int, rows: int) -> None:
@@ -552,14 +545,15 @@ def write_heightfield(path: str, fn, x0: float, z0: float, cell: float, cols: in
 
 def main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    build_shared()
+    if "--json-only" not in sys.argv:
+        build_shared()
     if "--shared" in sys.argv:
         return
     targets = [by_id(a) for a in args] if args else COURSES
     lib = PropLibrary()
     for course in targets:
         print("course", course.id)
-        build_course(course, lib)
+        build_course(course, lib, skip_images="--json-only" in sys.argv)
 
 
 if __name__ == "__main__":

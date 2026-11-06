@@ -4,7 +4,7 @@ import XCTest
 /// 実際のワールドを自動操縦で飛ばして, 遊びとして成り立つかを確かめる.
 ///
 /// - 自動操縦(そこそこ上手な人の代わり)なら, ふつうのむずかしさで, ほとんど失敗せずに最後まで行ける.
-/// - 何もしないと, いつかは落ちる(操縦する意味がある).
+/// - 何もしないと, 曲がり角や障害物で失敗する(操縦する意味がある).
 /// - どの区間にもリングがあり, 1 区間はだいたい 40〜80 秒.
 /// - スコアが「理論上の最高点」を超えない(ランキングの確認に使う値が正しい).
 final class CourseBalanceTests: XCTestCase {
@@ -22,7 +22,7 @@ final class CourseBalanceTests: XCTestCase {
                          s.score.total))
             XCTAssertTrue(s.isCleared, "\(id) should be clearable")
             XCTAssertLessThanOrEqual(fails, 3, "\(id): the autopilot should rarely fail")
-            XCTAssertTrue(idle.isOver, "\(id): hands-off should eventually fail")
+            XCTAssertTrue(idle.isFailed, "\(id): hands-off should never clear a world")
             XCTAssertEqual(sections.count, s.sections.count, id)
             for r in sections {
                 XCTAssertGreaterThan(r.ringTotal, 2, "\(id) section \(r.index)")

@@ -182,6 +182,8 @@ struct CourseData: Codable, Equatable {
     var farZ: [Float]
     /// 区間(無いコースは, 全体で 1 区間).
     var sections: [Section]?
+    /// 区間の境目のチェックポイントのゲート(見た目だけ).
+    var gates: [Finish]?
     var collectibles: [Collectible]?
     var winds: [WindZone]?
     /// 地面すれすれを飛ぶと点が増えるコース.

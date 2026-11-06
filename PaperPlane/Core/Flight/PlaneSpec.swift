@@ -76,7 +76,7 @@ struct PlaneSpec: Equatable {
         liftFactor: 0.0376, liftSlope: 3.4, zeroLiftLift: 0.10, stallAngle: 0.30,
         parasiticDrag: 0.0008, inducedDrag: 0.0040, trimAngle: 0.09,
         pitchRange: 0.20, pitchResponse: 4.4, maxBank: 1.15, rollResponse: 4.2,
-        yawAssist: 0.58, turnLiftAssist: 0.8,
+        yawAssist: 0.58, turnLiftAssist: 1.0,
         launchSpeed: 22, minSpeed: 7.0, maxSpeed: 33, ringBoost: 3.2, windSensitivity: 0.85,
         halfSpan: 0.78)
 }
@@ -126,6 +126,9 @@ struct FlightTuning: Equatable, Codable {
     var crashSinkSpeed: Float
     /// 障害物の当たる大きさ(見た目に対する割合. 小さいほどやさしい).
     var obstacleScale: Float
+    /// 魔法の押す力の最大(m/s²). 遅くなったときだけ働き, まっすぐ飛び続けられる.
+    /// 上り続けられるほどは強くない(上がるには, 輪のブーストか上昇気流がいる).
+    var magicThrust: Float
     /// 曲がる強さの倍率.
     var bankScale: Float
     var rollScale: Float
@@ -135,14 +138,14 @@ struct FlightTuning: Equatable, Codable {
         switch difficulty {
         case .easy:
             stallGuard = 1.0; recoverySpeedRatio = 1.0; stallDrag = 0.0008
-            groundCushion = 1.0; canSkid = true; crashSinkSpeed = 9.5; obstacleScale = 0.72
+            groundCushion = 1.0; canSkid = true; crashSinkSpeed = 11.0; obstacleScale = 0.72; magicThrust = 1.2
         case .normal:
             stallGuard = 0.75; recoverySpeedRatio = 1.05; stallDrag = 0.0012
-            groundCushion = 0.8; canSkid = true; crashSinkSpeed = 7.5; obstacleScale = 0.82
+            groundCushion = 0.8; canSkid = true; crashSinkSpeed = 9.0; obstacleScale = 0.82; magicThrust = 0.9
         case .hard:
             // 前の紙飛行機と同じきびしさ.
             stallGuard = 0; recoverySpeedRatio = 1.15; stallDrag = 0.0025
-            groundCushion = 0.25; canSkid = false; crashSinkSpeed = 6.0; obstacleScale = 0.95
+            groundCushion = 0.25; canSkid = false; crashSinkSpeed = 6.0; obstacleScale = 0.95; magicThrust = 0
         }
         switch turn {
         case .gentle: bankScale = 0.75; rollScale = 0.7; yawScale = 0.75

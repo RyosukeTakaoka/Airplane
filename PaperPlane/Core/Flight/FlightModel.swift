@@ -111,6 +111,15 @@ struct FlightModel {
             let speedRoom = smoothstep(spec.minSpeed * 1.15, spec.cruiseSpeed * 0.82, airspeed)
             pitchInput *= mix(1, speedRoom, guardStrength)
         }
+        if guardStrength > 0 {
+            // 速さの助け: 遅くなりすぎたら, 機首を少しだけ下げて速さを取り戻す
+            // (上へなぞりっぱなしで, ゆっくり地面へ沈んでしまうのを防ぐ).
+            let floorSpeed = spec.cruiseSpeed * 0.7
+            if airspeed < floorSpeed {
+                let k = clamp((floorSpeed - airspeed) / (spec.cruiseSpeed * 0.25), 0, 1)
+                pitchInput = min(pitchInput, 1 - k) - k * 0.5 * guardStrength
+            }
+        }
         var targetAoA = spec.trimAngle + pitchInput * spec.pitchRange * authority
         if guardStrength > 0 {
             // 迎え角も失速角の少し手前までにおさえる.
@@ -124,7 +133,12 @@ struct FlightModel {
         s.pitch += (targetPitch - s.pitch) * approach(spec.pitchResponse, dt)
 
         // --- 傾き ---
-        let bankLimit = spec.maxBank * tuning.bankScale * (s.isStalled ? 0.5 : 1)
+        var bankLimit = spec.maxBank * tuning.bankScale * (s.isStalled ? 0.5 : 1)
+        if guardStrength > 0 {
+            // 遅いときは, 深く傾けすぎない(傾けすぎると速さを失って沈むため).
+            let speedRoom = smoothstep(spec.minSpeed * 1.3, spec.cruiseSpeed * 0.95, airspeed)
+            bankLimit *= mix(1, 0.5 + 0.5 * speedRoom, guardStrength)
+        }
         let targetBank = clamp(input.turn, -1, 1) * bankLimit
         s.bank += (targetBank - s.bank) * approach(spec.rollResponse * tuning.rollScale * (0.5 + 0.5 * authority), dt)
 
@@ -167,13 +181,24 @@ struct FlightModel {
 
         var accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
 
+        // 魔法の押す力: 巡航より遅いときだけ, 前へ少し押す(やさしいほど強い).
+        if tuning.magicThrust > 0 {
+            let want = spec.cruiseSpeed * 0.92
+            if airspeed < want {
+                // とても遅いときは, 立て直せるように強めに押す.
+                let rescue = 1 + 2 * smoothstep(spec.cruiseSpeed * 0.65, spec.minSpeed * 1.1, airspeed)
+                accel += basis.forward * min((want - airspeed) * 0.3, tuning.magicThrust * rescue)
+            }
+        }
+
         // 横風: 風の向きの速さが風に追いつくまで, じわじわ流される(空気ごと動く感じ).
         let cross = field.crosswind(at: s.position, time: time).horizontal
         let crossSpeed = cross.length
         if crossSpeed > 0.1 {
             let dir = cross / crossSpeed
-            let lag = crossSpeed - s.velocity.dot(dir)
-            if lag > 0 { accel += dir * (lag * 0.45 * spec.windSensitivity) }
+            // 押す強さは「風の速さ」まで(風に向かって飛んでも, 急ブレーキにはならない).
+            let lag = clamp(crossSpeed - s.velocity.dot(dir), 0, crossSpeed)
+            accel += dir * (lag * 0.45 * spec.windSensitivity)
         }
 
         // 地面すれすれでは, 空気のクッションでふわっと持ち上がる(下がっているときだけ).

@@ -1,0 +1,370 @@
+"""ワールドの「遊びの配置」: 区間・チェックポイント・リング(ゲート)・障害物・集めるもの・横風.
+
+build_courses.py が, 地面の画像を塗る前に呼ぶ(障害物の小物も地面の区画に入れるため).
+
+## 区間
+ワールドは長さを 3 つに分ける. 区間の境目にチェックポイントのゲート(大きな輪)を置き,
+失敗したらその少し先から飛び直す. 区間ごとに「景色に慣れる → 主役の仕掛け →
+組み合わせの山場」の順にむずかしくする.
+
+## 当たり判定と見た目
+障害物は, アプリの当たり判定(CourseData.Obstacle)と, 見た目の小物(props.py)を
+ここで同じ数字から作る. 当たる大きさはアプリ側でさらに少し小さくする(理不尽に当たらないように).
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+import props
+from course_defs import CourseDef
+from terrain import Terrain
+
+# 道(水面・地面)からの, おすすめの飛ぶ高さ (基本, 上下のゆれ).
+ALTITUDE = {
+    "river": (9.0, 4.0), "valley": (20.0, 9.0), "coast": (15.0, 5.0), "lake": (13.0, 4.0), "clouds": (29.0, 7.0),
+    "jungle": (11.0, 4.0), "forest": (9.0, 3.0), "savanna": (8.0, 3.0), "hills": (5.0, 1.5),
+    "meadow": (8.0, 3.0), "icecanyon": (18.0, 7.0),
+}
+START_ALTITUDE = {
+    "river": 26.0, "valley": 48.0, "coast": 32.0, "lake": 24.0, "clouds": 34.0,
+    "jungle": 32.0, "forest": 20.0, "savanna": 22.0, "hills": 14.0, "meadow": 20.0, "icecanyon": 42.0,
+}
+SECTION_COUNT = 3
+RING_GAP = (72.0, 18.0)       # リングの間隔(基本, ゆれ)
+CHECKPOINT_CLEAR = 45.0       # チェックポイントの前後は, 障害物を置かない(m)
+
+
+class Layout:
+    def __init__(self, course: CourseDef, terrain: Terrain, rng):
+        self.c = course
+        self.t = terrain
+        self.rng = rng
+        self.L = course.length
+        self.f = course.features
+        self.rings: list[dict] = []
+        self.obstacles: list[dict] = []
+        self.extra_props: list[list] = []
+        self.collectibles: list[dict] = []
+        self.winds: list[dict] = []
+        self.sections: list[dict] = []
+        self.base, self.swing = ALTITUDE[course.kind]
+        bounds = np.linspace(0.0, -self.L, SECTION_COUNT + 1)
+        self.bounds = [(float(bounds[i]), float(bounds[i + 1])) for i in range(SECTION_COUNT)]
+
+    # ------------------------------------------------------------------
+    # 道具
+    # ------------------------------------------------------------------
+
+    def px(self, z: float) -> float:
+        return float(self.t.path_x(np.array([z]))[0])
+
+    def ref(self, z: float) -> float:
+        return float(self.t.ref_level(np.array([z]))[0])
+
+    def forward(self, z: float) -> np.ndarray:
+        dxdz = (self.px(z - 1.0) - self.px(z + 1.0)) / 2.0
+        f = np.array([dxdz, 0.0, -1.0])
+        return f / np.linalg.norm(f)
+
+    def right(self, z: float) -> np.ndarray:
+        f = self.forward(z)
+        return np.array([-f[2], 0.0, f[0]])
+
+    def floor(self, x: float, z: float, radius: float = 5.0) -> float:
+        """その場所のまわりで一番高い地面(雲の塔も含む)."""
+        ox = np.array([0, 1, -1, 0, 0, 0.7, -0.7, 0.7, -0.7]) * radius
+        oz = np.array([0, 0, 0, 1, -1, 0.7, 0.7, -0.7, -0.7]) * radius
+        return float(np.max(self.t.collision_height(x + ox, z + oz)))
+
+    def ground(self, x: float, z: float) -> float:
+        h, w = self.t.height(np.array([x]), np.array([z]))
+        return float(max(h[0], w[0]))
+
+    def point(self, z: float, lateral: float, up: float) -> np.ndarray:
+        """道の中心から, 横に lateral, 基準の高さから up の点."""
+        r = self.right(z)
+        x = self.px(z) + lateral * r[0]
+        zz = z + lateral * r[2]
+        return np.array([x, self.ref(zz) + up, zz])
+
+    def section_of(self, z: float) -> int:
+        for i, (a, b) in enumerate(self.bounds):
+            if z > b:
+                return i
+        return SECTION_COUNT - 1
+
+    def in_feature(self, key: str, z: float) -> bool:
+        return self.section_of(z) in self.f.get(key, ())
+
+    def away_from_checkpoints(self, z: float) -> bool:
+        return all(abs(z - b) > CHECKPOINT_CLEAR for _, b in self.bounds[:-1]) and z < -CHECKPOINT_CLEAR
+
+    def add_ring(self, p, z_for_facing: float, r: float = 2.7, kind: str = "normal", shape: str | None = None,
+                 move=None, branch=None, slide: bool = True):
+        shape = shape or self.f.get("shape", "gold")
+        if slide and branch is None:
+            # 下に岩の柱や崖があるなら, 横へずらして, 低い方(飛ぶ道)へ寄せる.
+            want = float(p[1]) - r - 3.0
+            if self.floor(float(p[0]), float(p[2]), 7.0) > want:
+                rr = self.right(z_for_facing)
+                best = None
+                for lat in (0, -5, 5, -10, 10, -15, 15, -20, 20):
+                    q = np.array(p, float) + rr * lat
+                    fl = self.floor(float(q[0]), float(q[2]), 7.0)
+                    if best is None or fl < best[0] - 0.5:
+                        best = (fl, q)
+                p = best[1]
+        y = max(float(p[1]), self.floor(float(p[0]), float(p[2]), 6.0) + r + 3.0)
+        ring = dict(p=[round(float(p[0]), 2), round(y, 2), round(float(p[2]), 2)],
+                    f=[round(float(v), 4) for v in self.forward(z_for_facing)], r=r, kind=kind, shape=shape)
+        if move is not None:
+            ring["move"] = move
+        if branch is not None:
+            ring["branch"] = branch
+        self.rings.append(ring)
+        return ring
+
+    def add_gem(self, p):
+        kind = self.f.get("gem_kind", "gem")
+        y = max(float(p[1]), self.ground(float(p[0]), float(p[2])) + 1.8)
+        self.collectibles.append(dict(p=[round(float(p[0]), 2), round(y, 2), round(float(p[2]), 2)], kind=kind))
+
+    # ------------------------------------------------------------------
+    # 組み立て
+    # ------------------------------------------------------------------
+
+    def build(self):
+        self._obstacles()
+        self._rings()
+        self._fix_rings()
+        self._gems()
+        self._winds()
+        self._sections()
+        return self
+
+    def _rings(self):
+        rng = self.rng
+        radius = self.f.get("radius", 2.7)
+        boost_every = self.f.get("boost_every", 5)
+        zig = self.f.get("zigzag", 7.0)
+        z = -95.0
+        k = 0
+        start_up = START_ALTITUDE[self.c.kind]
+        while z > -self.L + 40:
+            sec = self.section_of(z)
+            lateral = math.sin(k * 1.3 + 0.4) * (zig if sec > 0 else 6.0)
+            up = self.base + self.swing * math.sin(k * 0.7)
+            # 最初の数個はスタートの高さからなだらかに下りる.
+            blend = min(1.0, k / 4.0)
+            start_ref = self.ref(0.0)
+            if blend < 1.0:
+                target = start_ref + start_up
+                p = self.point(z, lateral, up)
+                p[1] = target * (1 - blend) * 0.9 + p[1] * (blend + (1 - blend) * 0.1)
+            else:
+                p = self.point(z, lateral, up)
+            kind = "boost" if k % boost_every == boost_every - 1 else "normal"
+            special = self._special_ring(z, k, p, radius, kind)
+            if not special:
+                self.add_ring(p, z, radius, kind)
+            z -= RING_GAP[0] + rng.random() * RING_GAP[1]
+            k += 1
+
+    def _special_ring(self, z, k, p, radius, kind) -> bool:
+        """そのワールドの仕掛けの区間なら, 特別な輪(またはゲートの組)を置く. 置いたら True."""
+        f = self.f
+        # 分かれ道(サバンナ): 3 回に 1 回, 左右 2 本の道に分ける.
+        if self.in_feature("branches", z) and k % 3 == 0 and self.away_from_checkpoints(z):
+            for side, branch in ((-1, 1), (1, 2)):
+                q = self.point(z, side * 15.0, self.base + (5.0 if side > 0 else 0.0))
+                self.add_ring(q, z, 2.7, "boost" if side > 0 else "normal", branch=branch)
+                # 高い方の道には, 宝石のごほうび.
+                if side > 0:
+                    self.add_gem(self.point(z - 30.0, 15.0, self.base + 5.0))
+            return True
+        # 動くゲート(氷の谷・雲の上).
+        if self.in_feature("moving", z) and k % 2 == 1:
+            amp = 3.5 if self.c.kind == "icecanyon" else 4.5
+            d = self.right(z) if k % 4 == 1 else np.array([0.0, 1.0, 0.0])
+            move = dict(d=[round(float(v), 4) for v in d], amp=amp, period=round(3.2 + self.rng.random() * 1.4, 2),
+                        phase=round(self.rng.random() * 6.28, 2))
+            self.add_ring(p, z, max(radius, 2.9), kind, move=move)
+            return True
+        return False
+
+    def _fix_rings(self):
+        """障害物とかさなったリングは, 上へずらす(それでもだめなら, 取りのぞく)."""
+        keep = []
+        for r in self.rings:
+            p = np.array(r["p"], float)
+            ok = False
+            for lift in (0, 3, 6, 9, 12):
+                q = p + np.array([0, lift, 0])
+                if not any(self._inside(o, q, r["r"] + 1.0) for o in self.obstacles):
+                    r["p"][1] = round(float(q[1]), 2)
+                    ok = True
+                    break
+            if ok:
+                keep.append(r)
+        self.rings = keep
+
+    @staticmethod
+    def _inside(o, q, margin):
+        shape = o.get("shape", "cylinder")
+        if shape == "sphere":
+            return np.linalg.norm(q - np.array(o["p"])) < o["r"] + margin
+        if shape == "capsule":
+            a, b = np.array(o["a"]), np.array(o["b"])
+            ab = b - a
+            t = np.clip(np.dot(q - a, ab) / max(np.dot(ab, ab), 1e-6), 0, 1)
+            return np.linalg.norm(q - (a + ab * t)) < o["r"] + margin
+        d = math.hypot(q[0] - o["p"][0], q[2] - o["p"][2])
+        return d < o["r"] + margin and q[1] < o["top"] + margin and q[1] > o.get("bottom", -1e4) - margin
+
+    # ------------------------------------------------------------------
+    # 障害物(見た目の小物も一緒に)
+    # ------------------------------------------------------------------
+
+    def _obstacles(self):
+        f = self.f
+        rng = self.rng
+        lib_pick = lambda name: int(rng.integers(0, 4))  # noqa: E731
+        z = -150.0
+        k = 0
+        while z > -self.L + 80:
+            if not self.away_from_checkpoints(z):
+                z -= 40.0
+                continue
+            # 倒れた木(熱帯の川): 川の上に, 低い木と高い木が交互に.
+            if self.in_feature("logs", z) and k % 2 == 0:
+                low = (k // 2) % 2 == 0
+                y = self.ref(z) + (3.2 if low else 10.5)
+                r = self.right(z)
+                c = np.array([self.px(z), y, z])
+                half = 22.0
+                a, b = c - r * half, c + r * half
+                self.obstacles.append(dict(p=[round(float(v), 2) for v in c], r=0.6, top=0.0, shape="capsule",
+                                           a=[round(float(v), 2) for v in a], b=[round(float(v), 2) for v in b]))
+                yaw = math.atan2(r[2], r[0]) * -1
+                self.extra_props.append(["Log", lib_pick("Log"), round(float(c[0]), 2), round(float(c[1]), 2),
+                                         round(float(c[2]), 2), round(yaw, 3), round(half * 2, 2), 1.2, 1.2])
+                # 木の反対の高さに輪(低い木なら上, 高い木なら下).
+                ring_up = (self.base + 5.0) if low else 4.6
+                self.add_ring(self.point(z - 2.0, 0.0, ring_up), z, 2.7, "normal")
+            # 石のアーチ(浮き石の草原): アーチの中を通る近道と, 外を回る道.
+            if self.in_feature("arches", z) and k % 2 == 1:
+                self._arch(z, k)
+            # 浮かぶ石(浮き石の草原の山場).
+            if self.in_feature("floating", z) and k % 2 == 0:
+                for side in (-1, 1):
+                    lat = side * (7.5 + rng.random() * 3.0)
+                    up = self.base + (rng.random() - 0.3) * 6.0
+                    q = self.point(z + side * 12.0, lat, up)
+                    self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=2.0, top=0.0, shape="sphere"))
+                    self.extra_props.append(["StoneFloat", lib_pick("StoneFloat"), round(float(q[0]), 2),
+                                             round(float(q[1]), 2), round(float(q[2]), 2),
+                                             round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
+            # 氷の柱(氷の谷): 谷の中に, 左右交互に.
+            if self.in_feature("spikes", z):
+                side = 1 if k % 2 == 0 else -1
+                lat = side * (4.5 + rng.random() * 2.5)
+                q = self.point(z, lat, 0.0)
+                base_y = self.ground(float(q[0]), float(q[2])) - 0.5
+                self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=2.0,
+                                           top=round(base_y + 26.0, 2), bottom=round(base_y - 2.0, 2)))
+                self.extra_props.append(["IceSpike", lib_pick("IceSpike"), round(float(q[0]), 2), round(base_y, 2),
+                                         round(float(q[2]), 2), round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
+                # 柱の反対がわに輪(どちらへよければいいか分かるように).
+                self.add_ring(self.point(z, -side * 5.0, self.base - 2.0), z, 2.6, "normal", shape="diamond", slide=False)
+            z -= 55.0 + rng.random() * 25.0
+            k += 1
+
+    def _arch(self, z, k):
+        r = self.right(z)
+        c = np.array([self.px(z), 0.0, z])
+        gy = self.ground(float(c[0]), float(c[2])) - 0.3
+        yaw = -math.atan2(r[2], r[0])
+        self.extra_props.append(["StoneArch", int(self.rng.integers(0, 4)), round(float(c[0]), 2), round(gy, 2),
+                                 round(float(c[2]), 2), round(yaw, 3), 1.0, 1.0, 1.0])
+        for side in (-1, 1):
+            q = c + r * (4.6 * side)
+            self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=1.25,
+                                       top=round(gy + 9.4, 2), bottom=round(gy - 2.0, 2)))
+        a = c + r * -6.3 + np.array([0, gy + 10.1, 0])
+        b = c + r * 6.3 + np.array([0, gy + 10.1, 0])
+        self.obstacles.append(dict(p=[round(float(v), 2) for v in (a + b) / 2], r=1.15, top=0.0, shape="capsule",
+                                   a=[round(float(v), 2) for v in a], b=[round(float(v), 2) for v in b]))
+        # 近道: アーチの中(せまい). 外回り: アーチの右を大きく回る(少し遠い).
+        inside = np.array([c[0], gy + 4.8, c[2]])
+        self.add_ring(inside, z, 2.2, "boost", branch=1)
+        self.add_gem(inside + self.forward(z) * 14.0)
+        outer = c + r * 17.0
+        self.add_ring(np.array([outer[0], self.ref(z) + self.base + 3.0, outer[2]]), z, 2.7, "normal", branch=2)
+
+    # ------------------------------------------------------------------
+    # 集めるもの・横風・区間
+    # ------------------------------------------------------------------
+
+    def _gems(self):
+        """宝石(または灯り)を道に沿って置く. リングとリングの間に, 少しだけ道から外して."""
+        n = self.f.get("gems", 12)
+        rng = self.rng
+        low = self.f.get("low", False)
+        zs = np.linspace(-130.0, -self.L + 90.0, n)
+        for i, z in enumerate(zs):
+            z = float(z + (rng.random() - 0.5) * 30.0)
+            lat = (rng.random() - 0.5) * 12.0
+            if low:
+                q = self.point(z, lat, 0.0)
+                q[1] = self.ground(float(q[0]), float(q[2])) + 2.2
+            elif self.f.get("gem_kind") == "lantern":
+                q = self.point(z, lat, self.base + 2.0 + rng.random() * 9.0)
+            else:
+                q = self.point(z, lat, self.base + (rng.random() - 0.5) * 5.0)
+            if any(self._inside(o, q, 2.5) for o in self.obstacles):
+                q[1] += 6.0
+            self.add_gem(q)
+
+    def _winds(self):
+        for sec, f0, f1, vx in self.f.get("winds", []):
+            a, b = self.bounds[sec]
+            z0 = a + (b - a) * f0
+            z1 = a + (b - a) * f1
+            self.winds.append(dict(z0=round(z0, 1), z1=round(z1, 1), v=[vx, 0.0, 0.0]))
+
+    def _sections(self):
+        names = self.c.sections or [(f"区間 {i + 1}", None) for i in range(SECTION_COUNT)]
+        for i, (a, b) in enumerate(self.bounds):
+            title, hint = names[i]
+            if i == 0:
+                cp = self.start_placement()
+            else:
+                cz = a - 8.0
+                q = self.point(cz, 0.0, self.base + 6.0)
+                q[1] = max(q[1], self.floor(float(q[0]), float(q[2]), 10.0) + 10.0)
+                cp = dict(p=[round(float(v), 2) for v in q], f=[round(float(v), 4) for v in self.forward(cz)])
+            sec = dict(title=title, zStart=round(a + (1.0 if i == 0 else 0.0), 1), zEnd=round(b, 1), checkpoint=cp,
+                       targetTime=round((a - b) / 21.0, 1))
+            if hint:
+                sec["hint"] = hint
+            self.sections.append(sec)
+
+    def start_placement(self) -> dict:
+        sy = self.ground(0.0, 0.0) if not self.t.has_water() or self.c.kind == "lake" else 0.0
+        if self.c.kind in ("river", "valley", "jungle", "savanna", "icecanyon"):
+            sy = self.ref(0.0)
+        y = sy + START_ALTITUDE[self.c.kind]
+        return dict(p=[0.0, round(y, 2), 0.0], f=[round(float(v), 4) for v in self.forward(0.0)])
+
+    def gates(self) -> list[dict]:
+        """区間の境目のチェックポイントのゲート(見た目だけ. 通らなくても区間は進む)."""
+        out = []
+        for i in range(1, SECTION_COUNT):
+            z = self.bounds[i][0]
+            q = self.point(z, 0.0, self.base + 6.0)
+            q[1] = max(q[1], self.floor(float(q[0]), float(q[2]), 10.0) + 10.0)
+            out.append(dict(p=[round(float(v), 2) for v in q], f=[round(float(v), 4) for v in self.forward(z)], r=6.5))
+        return out

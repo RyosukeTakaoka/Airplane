@@ -44,6 +44,23 @@ SWATCHES = [
     ("rock_dark", (0.40, 0.40, 0.44)),
     ("cloud", (1.0, 1.0, 1.0)),
     ("trunk_dark", (0.30, 0.22, 0.18)),
+    ("jungle", (0.16, 0.46, 0.20)),
+    ("jungle_light", (0.30, 0.60, 0.22)),
+    ("lime_rock", (0.90, 0.86, 0.76)),
+    ("log", (0.50, 0.36, 0.25)),
+    ("moss", (0.36, 0.52, 0.22)),
+    ("lantern", (1.0, 0.70, 0.32)),
+    ("lantern_frame", (0.36, 0.24, 0.16)),
+    ("flower_pink", (0.96, 0.64, 0.82)),
+    ("night_leaf", (0.20, 0.52, 0.30)),
+    ("stone_purple", (0.64, 0.56, 0.80)),
+    ("stone_purple_dark", (0.44, 0.39, 0.60)),
+    ("ice", (0.82, 0.92, 0.99)),
+    ("ice_deep", (0.56, 0.74, 0.94)),
+    ("ice_violet", (0.74, 0.70, 0.92)),
+    ("snow", (0.93, 0.96, 1.0)),
+    ("grass_tuft", (0.46, 0.70, 0.28)),
+    ("savanna_rock", (0.66, 0.52, 0.40)),
 ]
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
@@ -298,6 +315,201 @@ def cloud_tower(rng) -> Part:
     return part
 
 
+def tree_jungle(rng) -> Part:
+    """熱帯の木: 高い幹の上に, 平たい葉のかたまりを 2〜3 段."""
+    h = 8.5 + rng.random() * 2.5
+    bend = (rng.normal() * 0.8, rng.normal() * 0.8)
+    parts = [trunk(h, 0.42, 0.24, swatch="trunk", bend=bend, segments=8)]
+    top = np.array([bend[0], h, bend[1]])
+    for tier in range(3):
+        y = h - tier * 2.6
+        if tier > 0 and rng.random() < 0.35:
+            continue
+        centers, radii = [], []
+        n = 5 - tier
+        spread = 2.8 - tier * 0.5
+        for k in range(n):
+            ang = k / n * 2 * math.pi + rng.random() * 0.6
+            centers.append((top[0] * (y / h) + math.cos(ang) * spread, y + 0.6 + rng.random() * 0.5,
+                            top[2] * (y / h) + math.sin(ang) * spread))
+            radii.append(1.8 + rng.random() * 0.6 - tier * 0.25)
+        centers.append((top[0] * (y / h), y + 1.2, top[2] * (y / h)))
+        radii.append(2.2 - tier * 0.3)
+        sw = "jungle" if (tier + int(rng.random() * 2)) % 2 == 0 else "jungle_light"
+        parts.append(blob_cluster(rng, centers, radii, sw, (top[0], y + 0.8, top[2]), squash=0.42))
+    return geo.merge(parts)
+
+
+def tree_flower(rng) -> Part:
+    """花の咲く丸い木(夜の森): 緑のかたまりに, 桃色の小さな花のかたまりが点々と."""
+    h = 3.2
+    parts = [trunk(h, 0.3, 0.18)]
+    centers = [(0, h + 1.9, 0)]
+    radii = [2.5]
+    for k in range(4):
+        ang = k * 1.7 + rng.random()
+        centers.append((math.cos(ang) * 1.5, h + 1.1 + rng.random() * 1.8, math.sin(ang) * 1.5))
+        radii.append(1.5 + rng.random() * 0.5)
+    parts.append(blob_cluster(rng, centers, radii, "night_leaf", (0, h + 1.9, 0)))
+    flowers = []
+    for k in range(9):
+        ang = rng.random() * 2 * math.pi
+        el = (rng.random() - 0.2) * 1.2
+        c = np.array(centers[0]) + np.array([math.cos(ang) * math.cos(el), math.sin(el) * 0.9, math.sin(ang) * math.cos(el)]) * 2.55
+        flowers.append(blob_cluster(rng, [tuple(c)], [0.32 + rng.random() * 0.12], "flower_pink", tuple(c), subdiv=1))
+    return geo.merge(parts + flowers)
+
+
+def capped_cylinder(segments: int, rings: int, r0: float, r1: float, height: float):
+    """両はしにふたのある筒(横に寝かせても穴が見えない)."""
+    v, t = geo.cylinder(segments, rings, r0, r1, height, cap_top=True)
+    bottom = len(v)
+    v = np.concatenate([v, [[0.0, 0.0, 0.0]]])
+    faces = [(i, bottom, (i + 1) % segments)[::-1] for i in range(segments)]
+    return v, np.concatenate([t, np.array(faces, int)])
+
+
+def log_prop(rng) -> Part:
+    """倒れた木(川の上にかかる). 長さ 1 m の円柱を横に寝かせる. 置くときに x の大きさで長さを決める.
+    太さは 1 m(半径 0.5). 苔が上に少し."""
+    v, t = capped_cylinder(10, 6, 0.5, 0.5, 1.0)
+    v[:, 1] -= 0.5
+    v = v @ geo.rot_z(math.radians(90)).T          # y 軸 → x 軸の向きへ寝かせる
+    v[:, 1] += (rng.random(len(v)) - 0.5) * 0.04
+    n = geo.vertex_normals(v, t)
+    shade = np.clip(0.35 + v[:, 1] * 0.6, 0, 1)
+    uv = swatch_uv("log", shade)
+    bark = Part(v, t, n, uv)
+    # 上に苔のかたまり(長さ方向に並ぶ).
+    moss = []
+    for k in range(5):
+        x = -0.4 + k * 0.2 + (rng.random() - 0.5) * 0.08
+        moss.append(blob_cluster(rng, [(x, 0.42, (rng.random() - 0.5) * 0.3)], [0.16 + rng.random() * 0.06],
+                                 "moss", (x, 0.3, 0), subdiv=1, squash=0.5))
+    return geo.merge([bark] + moss)
+
+
+def lantern_ground(rng) -> Part:
+    """地面に置く灯り(紙の四角い灯籠). 光る材質で描く(アプリでは別のメッシュにまとめる)."""
+    w = 0.55 + rng.random() * 0.15
+    hgt = 0.8 + rng.random() * 0.2
+    v = np.array([[x, y, z] for y in (0, hgt) for x in (-w / 2, w / 2) for z in (-w / 2, w / 2)], float)
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6),
+             (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    t = np.array(faces)
+    tv = v[t.ravel()]
+    tt = np.arange(len(tv)).reshape(-1, 3)
+    fn = np.cross(tv[tt[:, 1]] - tv[tt[:, 0]], tv[tt[:, 2]] - tv[tt[:, 0]])
+    n = np.repeat(geo.normalize(fn), 3, axis=0)
+    body = Part(tv, tt, n, swatch_uv("lantern", np.clip(tv[:, 1] / hgt * 0.6 + 0.4, 0, 1)))
+    return body
+
+
+def stone_arch(rng) -> Part:
+    """紫の石のアーチ(2 本の柱と, 上に渡した石). 柱の間は 7 m, 高さ 9 m.
+    柱の中心は x = ±4.6, 上の石は y = 9.0〜11.2. 当たり判定は build_courses.py で同じ数字を使う."""
+    parts = []
+    for side in (-1, 1):
+        pv, pt = geo.cylinder(6, 3, 1.25, 1.05, 9.4)
+        pv = pv * np.array([1.0, 1.0, 0.85])
+        pv[:, 0] += side * 4.6 + (rng.random(len(pv)) - 0.5) * 0.25
+        pv[:, 2] += (rng.random(len(pv)) - 0.5) * 0.25
+        parts.append(_faceted(pv, pt, "stone_purple", 9.4))
+    lv, lt = capped_cylinder(6, 2, 1.1, 1.1, 12.5)
+    lv = lv * np.array([1.0, 1.0, 0.8])
+    lv[:, 1] -= 6.25
+    lv = lv @ geo.rot_z(math.radians(90)).T
+    lv[:, 1] += 10.1 + (rng.random(len(lv)) - 0.5) * 0.3
+    parts.append(_faceted(lv, lt, "stone_purple", 11.5, base=8.5))
+    return geo.merge(parts)
+
+
+def stone_float(rng) -> Part:
+    """空に浮かぶ平たい紫の石. 半径の目安 2.2 m(当たり判定は球 2.0 m)."""
+    v, t = geo.icosphere(1)
+    v = v * np.array([2.6 + rng.random() * 0.6, 0.9 + rng.random() * 0.3, 1.9 + rng.random() * 0.4])
+    v *= (1 + (rng.random((len(v), 1)) - 0.5) * 0.3)
+    v = v @ geo.rot_y(rng.random() * 6.28).T
+    return _faceted(v, t, "stone_purple", 1.2, base=-1.2)
+
+
+def _faceted(v, t, swatch, top, base=0.0) -> Part:
+    tv = v[t.ravel()]
+    tt = np.arange(len(tv)).reshape(-1, 3)
+    fn = np.cross(tv[tt[:, 1]] - tv[tt[:, 0]], tv[tt[:, 2]] - tv[tt[:, 0]])
+    n = np.repeat(geo.normalize(fn), 3, axis=0)
+    shade = np.clip((tv[:, 1] - base) / max(top - base, 1e-3), 0, 1) * 0.65 + 0.25
+    return Part(tv, tt, n, swatch_uv(swatch, shade))
+
+
+def ice_crystal(rng) -> Part:
+    """氷の結晶のかたまり: とがった六角柱が何本か, 斜めに突き出す."""
+    parts = []
+    for k in range(4 + int(rng.random() * 3)):
+        hgt = 2.0 + rng.random() * 3.5
+        r = 0.35 + rng.random() * 0.3
+        v, t = geo.cylinder(6, 2, r, 0.02, hgt)
+        tilt = geo.rot_z((rng.random() - 0.5) * 0.9) @ geo.rot_x((rng.random() - 0.5) * 0.9)
+        v = v @ tilt.T + np.array([(rng.random() - 0.5) * 1.2, -0.2, (rng.random() - 0.5) * 1.2])
+        parts.append(_faceted(v, t, "ice" if k % 2 == 0 else "ice_violet", hgt))
+    return geo.merge(parts)
+
+
+def ice_spike(rng) -> Part:
+    """谷の中に立つ氷の柱(障害物). 半径 2.2 m・高さ 26 m の目安. 当たり判定は円柱 2.0 m."""
+    v, t = geo.cylinder(7, 5, 2.3, 0.4, 26.0)
+    v[:, 0] += (rng.random(len(v)) - 0.5) * 0.5
+    v[:, 2] += (rng.random(len(v)) - 0.5) * 0.5
+    return _faceted(v, t, "ice_deep", 26.0)
+
+
+def ice_block(rng) -> Part:
+    """雪の丘の, 四角い氷のかたまり."""
+    w, d, hgt = 2.4 + rng.random(), 1.8 + rng.random(), 1.1 + rng.random() * 0.6
+    v = np.array([[x, y, z] for y in (0, hgt) for x in (-w / 2, w / 2) for z in (-d / 2, d / 2)], float)
+    v[4:] *= np.array([0.92, 1, 0.92])
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6),
+             (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    part = _faceted(v, np.array(faces), "ice", hgt)
+    return geo.transformed(part, geo.rot_y(rng.random() * 6.28), (0, -0.1, 0))
+
+
+def log_pile(rng) -> Part:
+    """積んだ丸太(雪の丘)."""
+    parts = []
+    for row, count in enumerate((3, 2, 1)):
+        for k in range(count):
+            lg = log_prop(rng)
+            lg = geo.transformed(lg, np.eye(3), (0, 0, 0))
+            lg.v = lg.v * np.array([2.6, 0.55, 0.55]) + np.array([0, 0.28 + row * 0.48, (k - (count - 1) / 2) * 0.56])
+            parts.append(lg)
+    return geo.merge(parts)
+
+
+def rock_lime(rng) -> Part:
+    """白っぽい石灰岩(熱帯の川). 縦に長い."""
+    p = rock(rng, "lime_rock")
+    p.v = p.v * np.array([1.0, 1.6, 1.0])
+    return p
+
+
+def grass_tuft(rng) -> Part:
+    """草のかたまり(浮き石の草原・サバンナ). とがった細い葉を束ねる."""
+    parts = []
+    for k in range(9):
+        ang = rng.random() * 2 * math.pi
+        hgt = 0.8 + rng.random() * 0.8
+        lean = (rng.random() - 0.5) * 0.5
+        base = np.array([math.cos(ang) * 0.25, 0, math.sin(ang) * 0.25])
+        tip = base + np.array([math.cos(ang) * lean, hgt, math.sin(ang) * lean])
+        side = np.array([-math.sin(ang), 0, math.cos(ang)]) * 0.08
+        v = np.array([base - side, base + side, tip])
+        t = np.array([(0, 1, 2), (0, 2, 1)])
+        n = np.tile([0.0, 1.0, 0.0], (3, 1))
+        parts.append(Part(v, t, n, swatch_uv("grass_tuft", np.array([0.2, 0.2, 1.0]))))
+    return geo.merge(parts)
+
+
 def make_prop(name: str, rng, snowy: bool = False) -> Part:
     if name == "TreeSakura":
         return tree_sakura(rng)
@@ -317,6 +529,17 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return rock(rng, "rock_sand")
     if name == "CloudTower":
         return cloud_tower(rng)
+    extra = {"TreeJungle": tree_jungle, "TreeFlower": tree_flower, "Log": log_prop, "LanternGround": lantern_ground,
+             "StoneArch": stone_arch, "StoneFloat": stone_float, "IceCrystal": ice_crystal, "IceSpike": ice_spike,
+             "IceBlock": ice_block, "LogPile": log_pile, "RockLime": rock_lime, "GrassTuft": grass_tuft}
+    if name in extra:
+        return extra[name](rng)
+    if name == "RockSavanna":
+        return rock(rng, "savanna_rock")
+    if name == "RockPurple":
+        return rock(rng, "stone_purple")
+    if name == "RockIce":
+        return rock(rng, "ice_violet")
     raise KeyError(name)
 
 
@@ -331,4 +554,24 @@ PROP_INFO = {
     "RockA": dict(shadow=1.6, spacing=14.0, height=1.5),
     "RockB": dict(shadow=1.6, spacing=14.0, height=1.5),
     "CloudTower": dict(shadow=0.0, spacing=120.0, height=55.0),
+    "TreeJungle": dict(shadow=4.2, spacing=10.0, height=11.0),
+    "TreeFlower": dict(shadow=3.0, spacing=9.0, height=6.5),
+    "Log": dict(shadow=0.0, spacing=999.0, height=1.0),
+    "LanternGround": dict(shadow=0.0, spacing=26.0, height=1.0),
+    "StoneArch": dict(shadow=0.0, spacing=999.0, height=11.0),
+    "StoneFloat": dict(shadow=0.0, spacing=999.0, height=2.0),
+    "IceCrystal": dict(shadow=1.0, spacing=13.0, height=4.0),
+    "IceSpike": dict(shadow=0.0, spacing=999.0, height=26.0),
+    "IceBlock": dict(shadow=1.4, spacing=22.0, height=1.5),
+    "LogPile": dict(shadow=1.6, spacing=40.0, height=1.6),
+    "RockLime": dict(shadow=1.6, spacing=14.0, height=2.2),
+    "GrassTuft": dict(shadow=0.4, spacing=4.5, height=1.2),
+    "RockSavanna": dict(shadow=1.6, spacing=18.0, height=1.5),
+    "RockPurple": dict(shadow=1.6, spacing=16.0, height=1.5),
+    "RockIce": dict(shadow=1.6, spacing=16.0, height=1.5),
 }
+
+# 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
+PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike"}
+# 光る小物(アプリでは光る材質で描く).
+GLOW_PROPS = {"LanternGround"}
