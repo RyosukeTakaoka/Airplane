@@ -19,11 +19,13 @@ final class SceneDirector {
     private var course: CourseScene?
     private var effects: FlightEffects?
     private let planeRoot = Entity()
-    private var planeModel: Entity?
+    private var carpet: CarpetRig?
     private var post: PostProcessor?
     private var subscription: Cancellable?
     private var flutterTime: Float = 0
     private var flashLevel: Float = 0
+    /// ワープの白さ(0〜1). ワープ中はこちらが優先.
+    private var warpLevel: Float = 0
 
     /// 明るさの調整つまみ(実機で見て合わせる).
     /// コースの JSON の太陽の強さ(Blender の確認用シーンの基準)に掛ける数と,
@@ -51,7 +53,7 @@ final class SceneDirector {
     }
 
     /// コースと機体を置く.
-    func install(course: CourseScene, plane: Entity, effects: FlightEffects, assets: AssetLibrary,
+    func install(course: CourseScene, carpet: CarpetRig, effects: FlightEffects, assets: AssetLibrary,
                  quality: GameSettings.Quality) {
         self.course?.root.removeFromParent()
         self.effects?.root.removeFromParent()
@@ -60,9 +62,9 @@ final class SceneDirector {
         anchor.addChild(course.root)
         anchor.addChild(effects.root)
 
-        planeModel?.removeFromParent()
-        planeModel = plane
-        planeRoot.addChild(plane)
+        self.carpet?.root.removeFromParent()
+        self.carpet = carpet
+        planeRoot.addChild(carpet.root)
 
         let data = course.world.data
         // 太陽: コースの JSON の向き・色・強さ.
@@ -91,37 +93,64 @@ final class SceneDirector {
         post = processor
     }
 
-    /// 毎コマ: 機体とカメラを動かし, 景色と演出を更新する.
+    /// 毎コマ: じゅうたんとカメラを動かし, 景色と演出を更新する.
+    /// time は画面の時間, courseTime はワールドの時間(動くゲートの位置を物理と合わせるため).
     func render(plane: FlightState, spec: PlaneSpec, pose: CameraRig.Pose, floorY: Float, flying: Bool,
-                nextRing: Int?, time: Float, dt: Float) {
-        // 機体: 物理の向き + ほんの少しの「紙のふるえ」.
+                nextRing: Int?, time: Float, courseTime: Float, dt: Float) {
+        // じゅうたん: 物理の向き + ほんの少しのゆれ. 布の波は CarpetRig が作る.
         flutterTime += dt
         let speed01 = clamp((plane.speed - spec.minSpeed) / (spec.maxSpeed - spec.minSpeed), 0, 1)
-        let flutterAmp: Float = flying ? (0.006 + 0.012 * speed01 + 0.02 * min(plane.turbulence, 1)) : 0
-        let flutterRoll = sin(flutterTime * 23) * flutterAmp + sin(flutterTime * 37 + 1) * flutterAmp * 0.5
-        let flutterPitch = sin(flutterTime * 19 + 2) * flutterAmp * 0.6
+        let flutterAmp: Float = flying ? (0.004 + 0.008 * speed01 + 0.015 * min(plane.turbulence, 1)) : 0
+        let flutterRoll = sin(flutterTime * 11) * flutterAmp + sin(flutterTime * 17 + 1) * flutterAmp * 0.5
+        let flutterPitch = sin(flutterTime * 9 + 2) * flutterAmp * 0.6
         let basis = Basis(heading: plane.heading, pitch: plane.pitch + flutterPitch, bank: plane.bank + flutterRoll)
         planeRoot.position = plane.position
         planeRoot.orientation = simd_quatf(simd_float3x3(columns: (basis.right, basis.up, -basis.forward)))
+        carpet?.update(dt: dt, speed01: flying ? speed01 : 0.15, turbulence: plane.turbulence,
+                       climb: plane.velocity.y / max(plane.speed, 1))
 
         // カメラ.
         camera.look(at: pose.target, from: pose.position, relativeTo: nil)
         camera.orientation = camera.orientation * simd_quatf(angle: -pose.roll, axis: SIMD3(0, 0, 1))
         camera.camera.fieldOfViewInDegrees = pose.verticalFOV * 180 / .pi
 
-        course?.update(camera: pose.position, plane: plane.position, nextRing: nextRing, time: time, dt: dt)
-        let half = Self.halfSpan(spec.kind)
-        let tipL = plane.position - basis.right * half + basis.forward * -0.25
-        let tipR = plane.position + basis.right * half + basis.forward * -0.25
+        course?.update(camera: pose.position, plane: plane.position, nextRing: nextRing, time: time,
+                       courseTime: courseTime, dt: dt)
+        // 飛行機雲は, じゅうたんの後ろの 2 つの角から.
+        let half = spec.halfSpan
+        let tipL = plane.position - basis.right * half - basis.forward * 0.9
+        let tipR = plane.position + basis.right * half - basis.forward * 0.9
         effects?.update(plane: plane, spec: spec, tips: (tipL, tipR), camera: pose.position, floorY: floorY,
                         flying: flying, dt: dt)
 
-        // 雲を抜けたときの白いもやは, すぐに消える.
-        flashLevel = max(0, flashLevel - dt * 1.8)
-        if var s = post?.settings, abs(s.flash - flashLevel) > 0.005 {
-            s.flash = flashLevel
+        applyFlash()
+    }
+
+    /// 白いもや(雲を抜けたとき・ワープ)を, 後処理の設定に反映する.
+    private func applyFlash() {
+        let level = max(flashLevel, warpLevel)
+        if var s = post?.settings, abs(s.flash - level) > 0.005 {
+            s.flash = level
             post?.settings = s
         }
+    }
+
+    /// 白いもやを少しずつ消す(止まっているときも呼ぶ).
+    func fadeFlash(dt: Float) {
+        flashLevel = max(0, flashLevel - dt * 1.4)
+        applyFlash()
+    }
+
+    /// 画面を白くする(ワープで来たとき, 白から始めるため).
+    func setFlash(_ level: Float) {
+        flashLevel = level
+    }
+
+    /// ワープの演出. progress 0〜1 で画面が白くなり, じゅうたんの周りに光の粒が流れる.
+    func warp(progress: Float) {
+        warpLevel = smoothstep(0.15, 1.0, progress)
+        effects?.warpStreaks(strength: progress)
+        applyFlash()
     }
 
     // MARK: - 出来事の演出
@@ -140,7 +169,19 @@ final class SceneDirector {
         effects?.cloudPuff(at: position)
     }
 
-    func resetRings() { course?.resetRings() }
+    func collect(_ index: Int) {
+        if let p = course?.collect(index) { effects?.gemBurst(at: p) }
+    }
+
+    func passedGate(_ index: Int) {
+        if let p = course?.passGate(index) { effects?.ringBurst(at: p, boost: true) }
+    }
+
+    /// 続きから・チェックポイントからのとき, リングと集めるものの見た目を, ルールの状態に合わせる.
+    func syncCourse(session: GameSession, time: Float) {
+        course?.sync(rings: { session.rings.isCollected($0) }, collected: session.collected,
+                     passedGates: session.section)
+    }
 
     func tearDown() {
         subscription?.cancel()
@@ -149,12 +190,4 @@ final class SceneDirector {
         onUpdate = nil
     }
 
-    /// 翼の先までの横幅(片側). Blender の形(build_planes.py)に合わせる.
-    static func halfSpan(_ kind: PlaneKind) -> Float {
-        switch kind {
-        case .dart: return 0.27
-        case .glider: return 0.48
-        case .stunt: return 0.30
-        }
-    }
 }

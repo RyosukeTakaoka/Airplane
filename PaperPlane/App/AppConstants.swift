@@ -10,12 +10,10 @@ enum AppConstants {
     /// ランキングを作る(詳しくは docs/SCHOOLMESSAGE.md).
     static let cloudKitContainerIdentifier = "iCloud.com.schoolmessage.app"
 
-    /// コースの並び(やさしい順).
-    static let courseOrder = ["sunset", "countryside", "valley", "clouds", "coast"]
-
-    /// コースのむずかしさ(★の数).
+    /// ステージのむずかしさ(★の数). 並び順は `Campaign.stageIDs`.
     static let courseDifficulty: [String: Int] = [
-        "sunset": 1, "countryside": 2, "valley": 2, "clouds": 3, "coast": 3,
+        "countryside": 1, "sunset": 1, "jungle": 2, "nightforest": 2, "coast": 2, "savanna": 2,
+        "snowhills": 2, "stonemeadow": 3, "valley": 3, "icecanyon": 3, "clouds": 3, "soarin": 3,
     ]
 
     /// ランキングに表示する人数.

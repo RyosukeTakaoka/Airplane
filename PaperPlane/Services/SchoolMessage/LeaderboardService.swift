@@ -58,7 +58,7 @@ final class LeaderboardService {
         guard let profile = account.profile else {
             return .skipped("SchoolMessage にログインすると, ランキングに載ります")
         }
-        guard result.total <= ScoreBreakdown.maximumPossible(courseLength: course.length, ringCount: course.ringCount) else {
+        guard result.total <= ScoreBreakdown.maximumPossible(courseLength: course.length, ringCount: course.ringCount, gemCount: course.gemCount) else {
             return .skipped("記録を確かめられませんでした")
         }
         let id = CKRecord.ID(recordName: PPSchema.Score.recordName(course: result.courseID, user: profile.userRecordName))
@@ -118,7 +118,7 @@ final class LeaderboardService {
             return .failure(.network("読み込めませんでした"))
         }
 
-        let maxScore = ScoreBreakdown.maximumPossible(courseLength: course.length, ringCount: course.ringCount)
+        let maxScore = ScoreBreakdown.maximumPossible(courseLength: course.length, ringCount: course.ringCount, gemCount: course.gemCount)
         var valid: [(owner: String, record: CKRecord)] = []
         for r in records {
             guard var creator = r.creatorUserRecordID?.recordName else { continue }

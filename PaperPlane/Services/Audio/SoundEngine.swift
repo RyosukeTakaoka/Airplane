@@ -12,6 +12,7 @@ import Foundation
 final class SoundEngine {
     enum Effect: CaseIterable {
         case launch, ring, ringPerfect, boost, combo, updraft, stall, landGround, landWater, landCloud, finish, tap
+        case gem, checkpoint, warp, fail, countdown, go, skid
     }
 
     private let engine = AVAudioEngine()
@@ -170,6 +171,45 @@ final class SoundEngine {
             }
         case .tap:
             return buffer(format, seconds: 0.12) { _, t in Float(sin(2 * .pi * 880 * t) * exp(-t * 40) * 0.25) }
+        case .gem:
+            // きらきら: 高い鐘を 3 つ, すばやく.
+            return buffer(format, seconds: 0.7) { _, t in
+                var v = 0.0
+                for (k, f) in [2637.0, 3136.0, 3951.0].enumerated() where t > Double(k) * 0.045 {
+                    v += bell(t - Double(k) * 0.045, freq: f, decay: 9)
+                }
+                return Float(v * 0.18)
+            }
+        case .checkpoint:
+            return buffer(format, seconds: 1.4) { _, t in
+                let notes = [(0.0, 1046.5), (0.1, 1568.0), (0.2, 2093.0)]
+                var v = 0.0
+                for (start, f) in notes where t > start { v += bell(t - start, freq: f, decay: 3.5) }
+                return Float(v * 0.22)
+            }
+        case .warp:
+            // 吸いこまれるような音: 上がっていく音 + 風.
+            var lp = 0.0
+            return buffer(format, seconds: 2.2) { _, t in
+                lp += (noise() - lp) * (0.02 + t * 0.12)
+                let sweep = sin(2 * .pi * (180 * t + 260 * t * t)) * exp(-pow(t - 1.0, 2) * 1.5) * 0.18
+                return Float(lp * sin(min(t / 2.2, 1) * .pi) * 0.9 + sweep)
+            }
+        case .fail:
+            return buffer(format, seconds: 0.9) { _, t in
+                let f = 440 * pow(0.5, t / 0.9)
+                return Float(sin(2 * .pi * f * t) * exp(-t * 2.5) * 0.25)
+            }
+        case .countdown:
+            return buffer(format, seconds: 0.25) { _, t in Float(sin(2 * .pi * 880 * t) * exp(-t * 14) * 0.3) }
+        case .go:
+            return buffer(format, seconds: 0.6) { _, t in Float(bell(t, freq: 1760, decay: 4) * 0.35) }
+        case .skid:
+            var lp = 0.0
+            return buffer(format, seconds: 0.35) { _, t in
+                lp += (noise() - lp) * 0.3
+                return Float(lp * exp(-t * 10) * 0.6)
+            }
         }
     }
 

@@ -79,7 +79,7 @@ class Terrain:
     RIVER_STYLE = {
         "river": dict(w=(8.5, 4.0), rim=(13.0, 9.0), wall=(10.0, 8.0), deep=False, hills=14.0),
         "valley": dict(w=(8.5, 4.0), rim=(70.0, 55.0), wall=(70.0, 40.0), deep=True, hills=50.0),
-        "jungle": dict(w=(9.5, 4.0), rim=(24.0, 12.0), wall=(9.0, 6.0), deep=False, hills=18.0),
+        "jungle": dict(w=(12.0, 4.0), rim=(13.0, 7.0), wall=(12.0, 8.0), deep=False, hills=16.0),
         "savanna": dict(w=(11.0, 5.0), rim=(4.5, 3.0), wall=(22.0, 12.0), deep=False, hills=8.0),
         "icecanyon": dict(w=(9.0, 3.0), rim=(62.0, 28.0), wall=(26.0, 14.0), deep=True, hills=30.0),
     }

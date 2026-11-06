@@ -78,7 +78,7 @@ struct PlaneSpec: Equatable {
         pitchRange: 0.20, pitchResponse: 4.4, maxBank: 1.15, rollResponse: 4.2,
         yawAssist: 0.58, turnLiftAssist: 1.0,
         launchSpeed: 22, minSpeed: 7.0, maxSpeed: 33, ringBoost: 3.2, windSensitivity: 0.85,
-        halfSpan: 0.78)
+        halfSpan: 0.6)
 }
 
 /// むずかしさ. 失速の助け・地面すれすれの助け・ぶつかったときの判定を変える.

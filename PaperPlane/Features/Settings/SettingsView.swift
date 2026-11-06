@@ -4,6 +4,14 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
+    private var difficultyNote: String {
+        switch model.settings.difficulty {
+        case .easy: return "失速しにくく, 地面に触れても飛び続けられる. 魔法の力が強い"
+        case .normal: return "失速の手前で助けが入る. 軽く地面に触れても大丈夫"
+        case .hard: return "前の紙飛行機と同じきびしさ. 魔法の力なし"
+        }
+    }
+
     var body: some View {
         @Bindable var bindable = model
         ZStack {
@@ -15,6 +23,19 @@ struct SettingsView: View {
                 }
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 14) {
+                        LabelTab(text: "むずかしさ")
+                        Picker("むずかしさ", selection: $bindable.settings.difficulty) {
+                            ForEach(Difficulty.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(difficultyNote).font(Theme.font(12, .bold)).opacity(0.6)
+                        VStack(alignment: .leading) {
+                            Text("曲がる強さ").font(Theme.font(17))
+                            Picker("曲がる強さ", selection: $bindable.settings.turnFeel) {
+                                ForEach(TurnFeel.allCases) { Text($0.label).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                        }
                         LabelTab(text: "そうさ")
                         Picker("操作", selection: $bindable.settings.controlMode) {
                             ForEach(GameSettings.ControlMode.allCases) { Text($0.label).tag($0) }

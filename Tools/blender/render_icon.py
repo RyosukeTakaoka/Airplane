@@ -17,7 +17,8 @@ import numpy as np
 from mathutils import Euler
 
 sys.path.insert(0, os.path.dirname(__file__))
-import build_planes  # noqa: E402
+import build_carpet  # noqa: E402
+import geo  # noqa: E402
 import common  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -36,17 +37,16 @@ def load_rgba(path):
 
 def main():
     common.reset_scene()
-    tex = build_planes.build_textures()
-    objs = build_planes.build_plane(build_planes.glider(), tex)
-    plane = objs[0]
+    mat = common.make_pbr_material("C", base_tex=os.path.join(build_carpet.TEX_DIR, "Carpet_akane.png"), roughness=0.95)
+    plane = geo.to_blender_mesh("Carpet", build_carpet.carpet_part(phase=1.1), [mat])
     plane.rotation_mode = "ZXY"
-    plane.rotation_euler = Euler((math.radians(10), math.radians(-22), math.radians(-35)), "ZXY")
+    plane.rotation_euler = Euler((math.radians(8), math.radians(-16), math.radians(-38)), "ZXY")
     common.setup_cycles(SIZE, SIZE, samples=96)
     scene = bpy.context.scene
     scene.render.film_transparent = True
     scene.view_settings.exposure = -0.5
     common.sky_world(sun_elevation_deg=50, sun_rotation_deg=-40)
-    common.add_camera((0.35, -1.55, 0.95), (0.0, 0.05, -0.02), lens=40)
+    common.add_camera((0.5, -2.6, 1.7), (0.0, 0.0, -0.05), lens=40)
     path = os.path.join(REPO, "Tools", "blender", "build", "icon_plane.png")
     scene.render.image_settings.color_mode = "RGBA"
     common.render_to(path)

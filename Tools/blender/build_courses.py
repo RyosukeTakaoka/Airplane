@@ -203,9 +203,11 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     if name == "IceCrystal":
         return ok & (slope < 1.2) & (rel > 2.0)
     # 木.
-    w = ok & (slope < (0.9 if kind in ("valley", "icecanyon") else 0.45))
-    if kind in ("river", "jungle"):
-        w &= rel > (5.0 if kind == "river" else 3.0)   # 崖の上の台地にだけ
+    w = ok & (slope < (0.9 if kind in ("valley", "icecanyon") else 0.75 if kind == "jungle" else 0.45))
+    if kind == "river":
+        w &= rel > 5.0                         # 崖の上の台地にだけ
+    elif kind == "jungle":
+        w &= rel > 1.6                         # 岸から斜面まで, 水ぎわにも木が茂る
     elif kind == "valley":
         w &= (rel > 3.0) & (rel < 95.0)
     elif kind == "coast":

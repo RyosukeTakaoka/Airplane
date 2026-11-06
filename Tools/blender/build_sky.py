@@ -118,11 +118,19 @@ def build_sky(course: CourseDef, width: int = 2048, height: int = 1024) -> np.nd
     ccol = ccol + glow * (np.power(np.clip(cos_sun, 0, 1), 18) * 0.9)[..., None]
     dist_fade = np.exp(-(reach - 1.0) * 0.05)          # 遠くの雲はもやに溶ける
     alpha = (dens * dist_fade * (dy > 0))[..., None] * 0.95
+    if pal.night:
+        col = col + night_stars(course, width, height, dx, dy, dz)
     col = col * (1 - alpha) + ccol * alpha
 
-    # 太陽そのもの.
-    disk = common.smoothstep(math.cos(math.radians(1.6)), math.cos(math.radians(1.1)), cos_sun)
-    col = col + lin((1.0, 0.98, 0.92))[None, None, :] * disk[..., None] * 6.0
+    # 太陽そのもの(夜は月).
+    if pal.night:
+        disk = common.smoothstep(math.cos(math.radians(2.3)), math.cos(math.radians(2.0)), cos_sun)
+        craters = sample_wrap(tile_noise(256, 1.6, course.seed + 50), u[None, :] * 40.0, v[:, None] * 20.0)
+        moon = lin((0.96, 0.97, 1.0)) * 2.4
+        col = col * (1 - disk[..., None]) + moon[None, None, :] * (0.8 + craters[..., None] * 0.25) * disk[..., None]
+    else:
+        disk = common.smoothstep(math.cos(math.radians(1.6)), math.cos(math.radians(1.1)), cos_sun)
+        col = col + lin((1.0, 0.98, 0.92))[None, None, :] * disk[..., None] * 6.0
 
     # 地平線より下.
     below = lin(pal.below) if pal.below is not None else lin(course.fog_color)
@@ -143,6 +151,31 @@ def build_sky(course: CourseDef, width: int = 2048, height: int = 1024) -> np.nd
     # 太陽は明るすぎると 8bit で白く飛ぶだけなので, なだらかに丸める.
     col = col / (1 + np.maximum(col - 1, 0) * 0.5)
     return to_srgb(col)
+
+
+def night_stars(course: CourseDef, width: int, height: int, dx, dy, dz) -> np.ndarray:
+    """星: 上半分にばらまいた点. 明るさと色を少しずつ変え, 地平線の近くは薄くする."""
+    rng = np.random.default_rng(course.seed + 77)
+    out = np.zeros((height, width, 3))
+    n = 2600
+    az = rng.random(n) * 2 * math.pi - math.pi
+    el = np.arcsin(rng.random(n) ** 0.8)           # 上の方ほど少しまばら
+    bright = rng.random(n) ** 3 * 2.2 + 0.25
+    tint = np.where(rng.random(n) < 0.25, 0, 1)
+    for a, e, b, t in zip(az, el, bright, tint):
+        cx = (a / (2 * math.pi) + 0.5) * width
+        cy = (0.5 - e / math.pi) * height
+        x0, y0 = int(cx), int(cy)
+        r = 2 if b > 1.2 else 1
+        for yy in range(y0 - r, y0 + r + 1):
+            for xx in range(x0 - r, x0 + r + 1):
+                if 0 <= yy < height:
+                    d2 = (xx + 0.5 - cx) ** 2 + (yy + 0.5 - cy) ** 2
+                    k = math.exp(-d2 / (0.35 + 0.25 * r)) * b
+                    c = (0.80, 0.86, 1.0) if t == 0 else (1.0, 0.97, 0.90)
+                    out[yy, xx % width] += np.array(c) * k * 0.6
+    fade = common.smoothstep(0.02, 0.25, dy)[..., None]
+    return out * fade
 
 
 def smooth(x):
