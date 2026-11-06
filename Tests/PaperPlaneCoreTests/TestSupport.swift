@@ -9,7 +9,8 @@ func coursesDirectory() -> URL {
     repoRoot.appendingPathComponent("PaperPlane/Resources/Courses")
 }
 
-let allCourseIDs = ["countryside", "coast", "valley", "sunset", "clouds"]
+/// 3D のワールド(映像のステージをのぞく)全部.
+let allCourseIDs = Campaign.stageIDs.filter { $0 != Campaign.videoStageID }
 
 /// 本物のコースを読み込む.
 func loadWorld(_ id: String) throws -> CourseWorld {
@@ -22,18 +23,24 @@ func loadWorld(_ id: String) throws -> CourseWorld {
 
 /// 平らで何もないテスト用のコース(高さ 0 の地面だけ).
 func flatWorld(length: Float = 3000, startHeight: Float = 40, rings: [CourseData.Ring] = [],
-               updrafts: [CourseData.Updraft] = []) -> CourseWorld {
+               updrafts: [CourseData.Updraft] = [], sections: [CourseData.Section]? = nil,
+               obstacles: [CourseData.Obstacle] = [], collectibles: [CourseData.Collectible]? = nil,
+               winds: [CourseData.WindZone]? = nil, water: String = "none") -> CourseWorld {
     let json = """
     {"id":"flat","title":"t","subtitle":"s","version":1,"length":\(length),"kind":"lake",
      "start":{"p":[0,\(startHeight),0],"f":[0,0,-1]},"rings":[],"finish":{"p":[0,10,\(-length)],"f":[0,0,-1],"r":7.5},
      "updrafts":[],"clouds":[],"path":[[0,0,40],[0,0,\(-length - 200)]],"chunks":[],"far":"f","obstacles":[],
      "sky":"s","rock":"r","sun":{"azimuth":0,"elevation":40,"color":[1,1,1],"intensity":1},"ambient":1,
-     "fog":{"color":[1,1,1],"start":1,"end":2},"water":{"color":[0,0,0],"kind":"none"},
+     "fog":{"color":[1,1,1],"start":1,"end":2},"water":{"color":[0,0,0],"kind":"\(water)"},
      "heightfield":"h","farHeightfield":"h","farZ":[0,0]}
     """
     var data = try! CourseData.decode(from: Data(json.utf8))
     data.rings = rings
     data.updrafts = updrafts
+    data.sections = sections
+    data.obstacles = obstacles
+    data.collectibles = collectibles
+    data.winds = winds
     // path は 20m おきという約束なので作り直す.
     data.path = stride(from: Float(40), through: -length - 200, by: -20).map { [0, 0, $0] }
     let cols = 21, rows = Int((length + 300) / 10)
@@ -54,11 +61,12 @@ struct Autopilot {
         let world = session.world
         let spec = session.spec
         var target: Vec3
-        if let i = session.rings.nextRingIndex(after: s.position) {
+        if let i = session.rings.nextRingIndex(after: s.position, time: session.time) {
             let ring = session.world.data.rings[i]
-            let dist = (ring.position - s.position).length
+            let rp = ring.position(at: session.time)
+            let dist = (rp - s.position).length
             // リングの手前(進入の線の上)をねらう. 近づくほどリングそのものへ.
-            target = ring.position - ring.facing * clamp(dist * 0.45, 0, 28)
+            target = rp - ring.facing * clamp(dist * 0.45, 0, 28)
         } else {
             let ahead = s.position.z - 60
             let p = world.pathPoint(z: ahead)
@@ -81,10 +89,10 @@ struct Autopilot {
     }
 }
 
-/// 1 回飛ばして結果を返す.
-func fly(_ kind: PlaneKind, in world: CourseWorld, pilot: Autopilot? = Autopilot(), power: Float = 1,
-         maxTime: Float = 400) -> GameSession {
-    var session = GameSession(spec: .spec(for: kind), world: world)
+/// 1 回飛ばして結果を返す(失敗したら, そこで終わり).
+func fly(in world: CourseWorld, pilot: Autopilot? = Autopilot(), power: Float = 1,
+         tuning: FlightTuning = .standard, maxTime: Float = 400) -> GameSession {
+    var session = GameSession(spec: .carpet, world: world, tuning: tuning)
     _ = session.launch(power: power)
     let frame: Float = 1.0 / 60.0
     var t: Float = 0
@@ -94,4 +102,23 @@ func fly(_ kind: PlaneKind, in world: CourseWorld, pilot: Autopilot? = Autopilot
         t += frame
     }
     return session
+}
+
+/// チェックポイントからやり直しながら, ワールドの最後まで飛ぶ. (セッション, 失敗した回数).
+func flyWorld(_ world: CourseWorld, pilot: Autopilot = Autopilot(), tuning: FlightTuning = .standard,
+              maxTime: Float = 900) -> (GameSession, Int) {
+    var session = GameSession(spec: .carpet, world: world, tuning: tuning)
+    _ = session.launch(power: 0.8)
+    let frame: Float = 1.0 / 60.0
+    var t: Float = 0
+    var fails = 0
+    while !session.isCleared && t < maxTime && fails < 30 {
+        if session.isFailed {
+            fails += 1
+            session.respawn()
+        }
+        _ = session.advance(by: frame, input: pilot.input(for: session))
+        t += frame
+    }
+    return (session, fails)
 }

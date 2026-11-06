@@ -1,7 +1,7 @@
 import Foundation
 
 /// 操縦の入力. どちらも -1〜1.
-struct FlightInput: Equatable {
+struct FlightInput: Equatable, Codable {
     /// 左右(正で右へ曲がる).
     var turn: Float = 0
     /// 上下(正で機首上げ).
@@ -16,6 +16,15 @@ protocol WindField {
     func wind(at position: Vec3, time: Float) -> Vec3
     /// これより高く上がると揚力が弱まる高さ(上昇気流で無限に上がらないように).
     func ceiling(at position: Vec3) -> Float
+    /// 真下の地面(水面)の高さ. 地面すれすれでふわっと浮く力に使う.
+    func floorHeight(at position: Vec3) -> Float
+    /// 横風(風の場所だけ). 機体をその向きへ流す.
+    func crosswind(at position: Vec3, time: Float) -> Vec3
+}
+
+extension WindField {
+    func floorHeight(at position: Vec3) -> Float { -.infinity }
+    func crosswind(at position: Vec3, time: Float) -> Vec3 { .zero }
 }
 
 /// 無風(テスト用).
@@ -25,7 +34,7 @@ struct CalmAir: WindField {
 }
 
 /// 紙飛行機の今の状態.
-struct FlightState: Equatable {
+struct FlightState: Equatable, Codable {
     var position: Vec3
     var velocity: Vec3
     /// 方位(0 で -Z, 正で右). 機首の上下(正で上). 傾き(正で右翼が下).
@@ -71,8 +80,15 @@ struct FlightModel {
     static let fixedStep: Float = 1.0 / 120.0
 
     let spec: PlaneSpec
+    let tuning: FlightTuning
 
-    init(spec: PlaneSpec) { self.spec = spec }
+    init(spec: PlaneSpec, tuning: FlightTuning = .standard) {
+        self.spec = spec
+        self.tuning = tuning
+    }
+
+    /// 地面すれすれの助けが効きはじめる高さ(m).
+    static let cushionHeight: Float = 4.0
 
     func step(_ s: inout FlightState, input: FlightInput, wind field: WindField, time: Float, dt: Float) {
         let spec = self.spec
@@ -87,7 +103,19 @@ struct FlightModel {
 
         // --- 機首の上げ下げ: 「飛んでいく向き + 目標の迎え角」へ近づける ---
         let pathAngle = asin(clamp(flow.y, -1, 1))
-        var targetAoA = spec.trimAngle + clamp(input.pitch, -1, 1) * spec.pitchRange * authority
+        var pitchInput = clamp(input.pitch, -1, 1)
+        let guardStrength = tuning.stallGuard
+        if guardStrength > 0, pitchInput > 0 {
+            // 失速の手前の助け: 遅くなるほど, 機首上げの効きを弱める.
+            // (上へなぞりっぱなしでも, 速さを失いきる前に機首が上がらなくなる.)
+            let speedRoom = smoothstep(spec.minSpeed * 1.15, spec.cruiseSpeed * 0.82, airspeed)
+            pitchInput *= mix(1, speedRoom, guardStrength)
+        }
+        var targetAoA = spec.trimAngle + pitchInput * spec.pitchRange * authority
+        if guardStrength > 0 {
+            // 迎え角も失速角の少し手前までにおさえる.
+            targetAoA = min(targetAoA, spec.stallAngle * (1 - 0.18 * guardStrength))
+        }
         if s.isStalled {
             // 失速中は機首が下がる(操縦で上げようとしても上がりにくい).
             targetAoA = min(targetAoA, spec.trimAngle * 0.2) - 0.06
@@ -96,9 +124,9 @@ struct FlightModel {
         s.pitch += (targetPitch - s.pitch) * approach(spec.pitchResponse, dt)
 
         // --- 傾き ---
-        let bankLimit = spec.maxBank * (s.isStalled ? 0.5 : 1)
+        let bankLimit = spec.maxBank * tuning.bankScale * (s.isStalled ? 0.5 : 1)
         let targetBank = clamp(input.turn, -1, 1) * bankLimit
-        s.bank += (targetBank - s.bank) * approach(spec.rollResponse * (0.5 + 0.5 * authority), dt)
+        s.bank += (targetBank - s.bank) * approach(spec.rollResponse * tuning.rollScale * (0.5 + 0.5 * authority), dt)
 
         // --- 方位: 飛んでいく向きへ向き直る + 傾けた方へ機首を振る助け ---
         let flatFlow = flow.horizontal
@@ -106,7 +134,7 @@ struct FlightModel {
             let flowHeading = atan2(flatFlow.x, -flatFlow.z)
             s.heading += wrapAngle(flowHeading - s.heading) * approach(4.0, dt)
         }
-        s.heading = wrapAngle(s.heading + sin(s.bank) * spec.yawAssist * authority * dt)
+        s.heading = wrapAngle(s.heading + sin(s.bank) * spec.yawAssist * tuning.yawScale * authority * dt)
 
         let basis = s.basis
 
@@ -134,16 +162,34 @@ struct FlightModel {
         let liftMagnitude = spec.liftFactor * q * cl * turnAssist * ceilingFade
         let liftDir = (basis.up - flow * basis.up.dot(flow)).normalized(or: .up)
         var dragMagnitude = (spec.parasiticDrag + spec.inducedDrag * cl * cl) * q
-        if stalled { dragMagnitude += 0.0025 * q }
+        if stalled { dragMagnitude += tuning.stallDrag * q }
         if airspeed > spec.maxSpeed { dragMagnitude += (airspeed - spec.maxSpeed) * 0.6 }
 
-        let accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
+        var accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
+
+        // 横風: 風の向きの速さが風に追いつくまで, じわじわ流される(空気ごと動く感じ).
+        let cross = field.crosswind(at: s.position, time: time).horizontal
+        let crossSpeed = cross.length
+        if crossSpeed > 0.1 {
+            let dir = cross / crossSpeed
+            let lag = crossSpeed - s.velocity.dot(dir)
+            if lag > 0 { accel += dir * (lag * 0.45 * spec.windSensitivity) }
+        }
+
+        // 地面すれすれでは, 空気のクッションでふわっと持ち上がる(下がっているときだけ).
+        if tuning.groundCushion > 0, s.velocity.y < 1.0 {
+            let h = s.position.y - field.floorHeight(at: s.position)
+            if h < Self.cushionHeight, h > -1 {
+                let k = 1 - clamp(h / Self.cushionHeight, 0, 1)
+                accel.y += Self.gravity * 0.55 * k * k * tuning.groundCushion
+            }
+        }
         s.velocity += accel * dt
         s.position += s.velocity * dt
 
         // 失速からは, 十分速くなり迎え角も戻ったら抜ける.
         if s.isStalled {
-            s.isStalled = !(airspeed > spec.minSpeed * 1.15 && aoa < spec.stallAngle * 0.8)
+            s.isStalled = !(airspeed > spec.minSpeed * tuning.recoverySpeedRatio && aoa < spec.stallAngle * 0.85)
         } else {
             s.isStalled = stalled
         }
