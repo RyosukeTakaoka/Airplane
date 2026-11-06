@@ -1,0 +1,399 @@
+"""コースの「静止した飛行シーン」を Blender で描いて, 見た目を確かめる.
+
+使い方:
+    python Tools/blender/preview_course.py countryside            # 3 枚(序盤・中盤・終盤)
+    python Tools/blender/preview_course.py countryside --quick    # 低画質で 1 枚だけ
+    python Tools/blender/preview_course.py --all
+
+アプリと同じ材料(高さマップ・地面の画像・小物の配置・リング・雲・空)から
+シーンを組み立て, ゲームの追いかけカメラと同じ位置・画角で描く. 霧は
+ゲームの後処理(`Fog.metal`)と同じ式で, 奥行きの画像を使って後からかける.
+
+RealityKit と Blender(Cycles)では光の計算が違うので, 色や明るさは完全には
+一致しない. 「形・配置・構図・色の方向性」を確かめるためのもの.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Euler, Vector
+
+sys.path.insert(0, os.path.dirname(__file__))
+import build_planes  # noqa: E402
+import common  # noqa: E402
+import geo  # noqa: E402
+from build_courses import (COURSE_DIR, GROUND_DIR, PropLibrary, flat_water_part,  # noqa: E402
+                           river_water_part, terrain_part)
+from course_defs import COURSES, by_id  # noqa: E402
+from terrain import (CELL, CHUNK_LENGTH, FAR_CELL, FAR_HALF_WIDTH, INNER_HALF_WIDTH,  # noqa: E402
+                     Terrain, split_rock)
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+TEX_DIR = os.path.join(REPO, "PaperPlane", "Resources", "Textures")
+OUT_DIR = os.path.join(REPO, "docs", "images", "courses")
+
+# ゲームのカメラと同じ値(CameraRig.swift と合わせる).
+CAM_BACK = 3.5
+CAM_UP = 0.85
+LOOK_AHEAD = 12.0
+LOOK_UP = -0.3
+FOV_DEG = 68.0  # 横方向の画角
+FOG_MAX = 0.82  # 霧の最大の濃さ(遠くの山がうっすら見える)
+
+
+def rk_to_bl(p):
+    """ゲーム座標 (x, y, z) → Blender 座標 (x, -z, y)."""
+    return Vector((p[0], -p[2], p[1]))
+
+
+def emission_material(name, image_path=None, color=(1, 1, 1), strength=1.0, alpha=False):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Strength"].default_value = strength
+    if image_path:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = common.load_image(image_path)
+        nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+    else:
+        em.inputs["Color"].default_value = (*color, 1)
+    if alpha and image_path:
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+        nt.links.new(tr.outputs["BSDF"], mix.inputs[1])
+        nt.links.new(em.outputs["Emission"], mix.inputs[2])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    else:
+        nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def water_material(color):
+    """ゲームの水(水の色 + 空の映り込み, ほぼ不透明)に近い材質.
+
+    ほとんど透明にすると, Cycles では暗い水底が透けて黒く見えてしまう.
+    """
+    mat = bpy.data.materials.new("WaterPreview")
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    c = common.srgb_to_linear(np.array(color) * 1.15)
+    bsdf.inputs["Base Color"].default_value = (*np.clip(c, 0, 1), 1)
+    bsdf.inputs["Roughness"].default_value = 0.08
+    bsdf.inputs["Alpha"].default_value = 0.93
+    bsdf.inputs["IOR"].default_value = 1.33
+    bsdf.inputs["Coat Weight"].default_value = 0.6
+    bsdf.inputs["Coat Roughness"].default_value = 0.03
+    return mat
+
+
+def depth_material(alpha_image=None):
+    """カメラからの距離をそのまま明るさにする材質(霧の計算用).
+
+    alpha_image を渡すと, その画像の透明な部分は透明のままにする(雲の板用).
+    """
+    mat = bpy.data.materials.new("DepthOverride")
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    cam = nt.nodes.new("ShaderNodeCameraData")
+    em = nt.nodes.new("ShaderNodeEmission")
+    div = nt.nodes.new("ShaderNodeMath")
+    div.operation = "DIVIDE"
+    div.inputs[1].default_value = 4000.0
+    nt.links.new(cam.outputs["View Distance"], div.inputs[0])
+    nt.links.new(div.outputs["Value"], em.inputs["Strength"])
+    em.inputs["Color"].default_value = (1, 1, 1, 1)
+    if alpha_image is not None:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = alpha_image
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+        nt.links.new(tr.outputs["BSDF"], mix.inputs[1])
+        nt.links.new(em.outputs["Emission"], mix.inputs[2])
+        nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    else:
+        nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def sky_material(image_path):
+    """空のドーム: カメラから見ると画像そのまま, ほかの物を照らす光としては弱め.
+
+    (RealityKit では空の画像は環境光として別に強さを決めるので, それに近づける.)
+    """
+    mat = emission_material("SkyEm", image_path, strength=1.0)
+    nt = mat.node_tree
+    em = [n for n in nt.nodes if n.type == "EMISSION"][0]
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    mx = nt.nodes.new("ShaderNodeMath")
+    mx.operation = "MAXIMUM"
+    nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
+    nt.links.new(lp.outputs["Is Glossy Ray"], mx.inputs[1])   # 水に映る空は明るいまま
+    mapr = nt.nodes.new("ShaderNodeMapRange")
+    mapr.inputs["To Min"].default_value = 0.35
+    mapr.inputs["To Max"].default_value = 1.0
+    nt.links.new(mx.outputs["Value"], mapr.inputs["Value"])
+    nt.links.new(mapr.outputs["Result"], em.inputs["Strength"])
+    return mat
+
+
+def build_scene(course_id: str, focus_z: float):
+    common.reset_scene()
+    course = by_id(course_id)
+    terrain = Terrain(course)
+    data = json.load(open(os.path.join(COURSE_DIR, f"{course_id}.json"), encoding="utf-8"))
+    scene_objs = []
+
+    rock_mat = common.make_pbr_material("Rock", base_tex=os.path.join(TEX_DIR, f"Rock_{course_id}.jpg"), roughness=0.9)
+
+    # 細かい地形: 見える範囲の区画だけ.
+    for ch in data["chunks"]:
+        if ch["zMin"] > focus_z + 80 or ch["zMax"] < focus_z - 900:
+            continue
+        part = terrain_part(terrain, -INNER_HALF_WIDTH, INNER_HALF_WIDTH, ch["zMax"], ch["zMin"], CELL)
+        mat = common.make_pbr_material(f"G{ch['texture']}", base_tex=os.path.join(GROUND_DIR, ch["texture"] + ".jpg"),
+                                       roughness=0.96)
+        if course.kind == "clouds":
+            b_ = mat.node_tree.nodes.get("Principled BSDF")
+            b_.inputs["Emission Color"].default_value = (0.55, 0.62, 0.8, 1)
+            b_.inputs["Emission Strength"].default_value = 0.35
+        if course.kind != "clouds":
+            ground_t, (rv, rt, rn, ruv) = split_rock(part.v, part.t, part.n, part.uv)
+            part.t = ground_t
+        else:
+            rt = []
+        scene_objs.append(geo.to_blender_mesh(f"T_{ch['texture']}", part, [mat]))
+        if len(rt):
+            scene_objs.append(geo.to_blender_mesh(f"R_{ch['texture']}", geo.Part(rv, rt, rn, ruv), [rock_mat]))
+        if data["water"]["kind"] == "river":
+            scene_objs.append(geo.to_blender_mesh(f"W_{ch['texture']}", river_water_part(terrain, ch["zMax"], ch["zMin"]),
+                                                  [water_material(data["water"]["color"])]))
+    far_z = data["farZ"]
+    far = terrain_part(terrain, -FAR_HALF_WIDTH, FAR_HALF_WIDTH, far_z[0], far_z[1], FAR_CELL, lower_inner=2.5,
+                       inner_z=(data["chunks"][0]["zMax"], data["chunks"][-1]["zMin"]))
+    far_mat = common.make_pbr_material("Far", base_tex=os.path.join(GROUND_DIR, data["far"] + ".jpg"), roughness=0.97)
+    geo.to_blender_mesh("Far", far, [far_mat])
+    if data["water"]["kind"] == "flat":
+        geo.to_blender_mesh("Sea", flat_water_part(FAR_HALF_WIDTH * 1.6, far_z[0], far_z[1]),
+                            [water_material(data["water"]["color"])])
+
+    # 小物: 種類と形ごとにメッシュを 1 つ作り, 置くたびにそれを共有する(軽い).
+    lib = PropLibrary()
+    atlas = common.make_pbr_material("Atlas", base_tex=os.path.join(TEX_DIR, "PropAtlas.png"), roughness=0.9)
+    if course.kind == "clouds":
+        # 雲は光を中まで通すので, 影の部分も明るい. 少し自分で光らせて近づける.
+        b_ = atlas.node_tree.nodes.get("Principled BSDF")
+        b_.inputs["Emission Color"].default_value = (0.55, 0.62, 0.8, 1)
+        b_.inputs["Emission Strength"].default_value = 0.35
+    meshes = {}
+    for ch in data["chunks"]:
+        if ch["zMin"] > focus_z + 80 or ch["zMax"] < focus_z - 700:
+            continue
+        for name, k, x, y, z, yaw, sx, sy, sz in ch["props"]:
+            key = (name, k)
+            if key not in meshes:
+                obj = geo.to_blender_mesh(f"P_{name}_{k}", lib.variants[name][k], [atlas])
+                meshes[key] = obj.data
+                bpy.data.objects.remove(obj)
+            o = bpy.data.objects.new(f"{name}", meshes[key])
+            bpy.context.scene.collection.objects.link(o)
+            o.location = rk_to_bl((x, y, z))
+            o.rotation_euler = Euler((0, 0, yaw))
+            o.scale = (sx, sz, sy)
+
+    # リング.
+    ring_mat = bpy.data.materials.new("RingPreview")
+    ring_mat.use_nodes = True
+    b = ring_mat.node_tree.nodes.get("Principled BSDF")
+    b.inputs["Base Color"].default_value = (1.0, 0.62, 0.12, 1)
+    b.inputs["Metallic"].default_value = 1.0
+    b.inputs["Roughness"].default_value = 0.25
+    b.inputs["Emission Color"].default_value = (1.0, 0.55, 0.1, 1)
+    b.inputs["Emission Strength"].default_value = 0.8
+    boost_mat = ring_mat.copy()
+    bb = boost_mat.node_tree.nodes.get("Principled BSDF")
+    bb.inputs["Base Color"].default_value = (0.25, 0.75, 1.0, 1)
+    bb.inputs["Emission Color"].default_value = (0.2, 0.7, 1.0, 1)
+    import build_courses
+    ring_part = build_courses.torus(1.0, 0.085)
+    ring_obj = geo.to_blender_mesh("RingSrc", ring_part, [ring_mat])
+    ring_mesh = ring_obj.data
+    bpy.data.objects.remove(ring_obj)
+    for r in data["rings"] + [dict(data["finish"], kind="finish")]:
+        o = bpy.data.objects.new("Ring", ring_mesh.copy() if r["kind"] != "normal" else ring_mesh)
+        bpy.context.scene.collection.objects.link(o)
+        if r["kind"] != "normal":
+            o.data.materials[0] = boost_mat
+        o.location = rk_to_bl(r["p"])
+        f = r["f"]
+        # 輪の穴(Blender の Y 方向)を進む向きにそろえる.
+        o.rotation_euler = Euler((0, 0, math.atan2(-f[0], -f[2])))
+        o.scale = (r["r"],) * 3
+
+    # 空のドーム(ゲームと同じ UV の約束)と太陽.
+    dome = geo.to_blender_mesh("Sky", build_courses.sky_dome(), [sky_material(os.path.join(TEX_DIR, data["sky"] + ".png"))])
+    dome.scale = (3000, 3000, 3000)
+    # ドームが太陽の光をさえぎらないように(影の計算から外す).
+    dome.visible_shadow = False
+    world = bpy.data.worlds.new("W")
+    bpy.context.scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (*common.srgb_to_linear(np.array(course.fog_color)), 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
+    sun = bpy.data.lights.new("Sun", "SUN")
+    sun.energy = 4.6 * course.sun_intensity / 9000.0
+    sun.color = tuple(common.srgb_to_linear(np.array(course.sun_color)))
+    sun.angle = math.radians(1.5)
+    sun_obj = bpy.data.objects.new("Sun", sun)
+    bpy.context.scene.collection.objects.link(sun_obj)
+    az, el = math.radians(course.sun_azimuth), math.radians(course.sun_elevation)
+    to_sun = rk_to_bl((math.sin(az) * math.cos(el), math.sin(el), -math.cos(az) * math.cos(el)))
+    sun_obj.rotation_euler = to_sun.to_track_quat("Z", "Y").to_euler()
+
+    return data, terrain
+
+
+def add_clouds(data, cam_pos_rk):
+    """雲のビルボード: カメラの方を向いた板."""
+    mats = [emission_material(f"Cloud{i}", os.path.join(TEX_DIR, f"Cloud_{i}.png"), strength=1.0, alpha=True)
+            for i in range(4)]
+    for c in data["clouds"]:
+        w = c["w"]
+        h = w * 320 / 512
+        v = np.array([(-w / 2, 0, 0), (w / 2, 0, 0), (w / 2, h, 0), (-w / 2, h, 0)], float)
+        t = np.array([(0, 1, 2), (0, 2, 3)])
+        n = np.tile([0, 0, 1.0], (4, 1))
+        uv = np.array([(0, 0), (1, 0), (1, 1), (0, 1.0)])
+        p = np.array(c["p"], float)
+        to_cam = np.array(cam_pos_rk) - p
+        yaw = math.atan2(to_cam[0], to_cam[2])
+        part = geo.transformed(geo.Part(v, t, n, uv), geo.rot_y(yaw), p - np.array([0, h * 0.35, 0]))
+        geo.to_blender_mesh("Cloud", part, [mats[c["v"]]])
+
+
+def place_plane(plane_obj, pos_rk, fwd_rk, bank_deg=-12.0, pitch_deg=-4.0):
+    f = Vector((fwd_rk[0], -fwd_rk[2], 0)).normalized()
+    yaw = math.atan2(-f.x, f.y)
+    plane_obj.rotation_mode = "ZXY"
+    plane_obj.rotation_euler = Euler((math.radians(pitch_deg), math.radians(bank_deg), yaw), "ZXY")
+    plane_obj.location = rk_to_bl(pos_rk)
+
+
+def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, plane_kind: str = "glider",
+                camera_override=None, size=None, out_dir: str | None = None, samples: int | None = None):
+    """ゲームの追いかけカメラで 1 枚描く.
+
+    camera_override(plane_pos, forward) → (カメラの位置, 注視点, レンズ) を渡すと, 別の角度から描く
+    (アプリのアイコンや, 機体を選ぶ画面の絵).
+    """
+    data = json.load(open(os.path.join(COURSE_DIR, f"{course_id}.json"), encoding="utf-8"))
+    ring = data["rings"][min(ring_index, len(data["rings"]) - 1)]
+    f = np.array(ring["f"])
+    plane_pos = np.array(ring["p"]) - f * 22.0 + np.array([0, 0.8, 0])
+    data, terrain = build_scene(course_id, plane_pos[2])
+    tex = build_planes.build_textures()
+    shape = {"dart": build_planes.dart, "glider": build_planes.glider, "stunt": build_planes.stunt}[plane_kind]()
+    plane_objs = build_planes.build_plane(shape, tex)
+    place_plane(plane_objs[0], plane_pos, f)
+
+    up = np.array([0, 1.0, 0])
+    cam_pos = plane_pos - f * CAM_BACK + up * CAM_UP
+    look = plane_pos + f * LOOK_AHEAD + up * LOOK_UP
+    lens = 18.0 / math.tan(math.radians(FOV_DEG / 2))
+    if camera_override is not None:
+        cam_pos, look, lens = camera_override(plane_pos, f)
+    add_clouds(data, cam_pos)
+
+    w, h = size or ((960, 540) if quick else (1600, 900))
+    common.setup_cycles(w, h, samples=samples or (10 if quick else 40))
+    scene = bpy.context.scene
+    scene.view_settings.exposure = -0.6
+    cam = common.add_camera(tuple(rk_to_bl(cam_pos)), tuple(rk_to_bl(look)), lens=lens)
+    cam.data.clip_end = 6000
+
+    target_dir = out_dir or OUT_DIR
+    os.makedirs(target_dir, exist_ok=True)
+    beauty = os.path.join(target_dir, f"_{out_name}_beauty.png")
+    common.render_to(beauty)
+
+    # 奥行き: すべての材質を「距離 ÷ 4000 の明るさ」に置き換えてもう一度描く.
+    plain = depth_material()
+    for obj in scene.objects:
+        if obj.type != "MESH":
+            continue
+        mats = obj.data.materials
+        for i, m in enumerate(mats):
+            if m is not None and m.name.startswith("Cloud"):
+                img = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"][0].image
+                mats[i] = depth_material(img)
+            else:
+                mats[i] = plain
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.0
+    scene.render.image_settings.color_depth = "16"
+    depth_path = os.path.join(target_dir, f"_{out_name}_depth.png")
+    common.render_to(depth_path)
+
+    apply_fog(beauty, depth_path, data, os.path.join(target_dir, f"{out_name}.png"))
+    if "--keep" not in sys.argv:
+        os.remove(beauty)
+        os.remove(depth_path)
+
+
+def apply_fog(beauty_path, depth_path, data, out_path):
+    """ゲームの後処理と同じ式で霧をかける(Fog.metal の fogAmount と同じ)."""
+    def load(p):
+        img = bpy.data.images.load(p)
+        w, h = img.size
+        a = np.array(img.pixels[:]).reshape(h, w, 4)[::-1, :, :3]
+        bpy.data.images.remove(img)
+        return a
+    color = load(beauty_path)
+    depth = load(depth_path)[..., 0]
+    # Blender は画像を読むとき自動で線形の明るさに直すので, そのまま距離にできる.
+    dist = depth * 4000.0
+    fog = data["fog"]
+    amount = fog_amount(dist, fog["start"], fog["end"])
+    fc = np.array(fog["color"])
+    out = color * (1 - amount[..., None]) + fc[None, None, :] * amount[..., None]
+    common.write_png(out_path, out)
+
+
+def fog_amount(dist, start, end):
+    t = np.clip((dist - start) / (end - start), 0, 1)
+    amount = 1 - np.exp(-t * t * 3.2)
+    amount = amount / (1 - math.exp(-3.2))
+    # 空のドーム(距離 2400 より遠い)には霧をかけない.
+    return np.where(dist > 2400, 0.0, np.clip(amount, 0, 1) * FOG_MAX)
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    quick = "--quick" in sys.argv
+    targets = [c.id for c in COURSES] if "--all" in sys.argv else args
+    plane_for = {"countryside": "glider", "coast": "dart", "valley": "stunt", "sunset": "glider", "clouds": "dart"}
+    for cid in targets:
+        views = [2] if quick else [2, 11, 19]
+        for vi in views:
+            render_view(cid, vi, f"{cid}_{vi:02d}", quick, plane_for.get(cid, "glider"))
+            print("rendered", cid, vi)
+
+
+if __name__ == "__main__":
+    main()

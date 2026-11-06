@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// 設定: 操作・音・画質・SchoolMessage 連携.
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var bindable = model
+        ZStack {
+            SkyBackground(imageName: "Course_sunset").blur(radius: 8)
+            VStack(spacing: 16) {
+                HStack {
+                    BackButton { model.screen = .title }
+                    Spacer()
+                }
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        LabelTab(text: "そうさ")
+                        Picker("操作", selection: $bindable.settings.controlMode) {
+                            ForEach(GameSettings.ControlMode.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Toggle(isOn: $bindable.settings.invertPitch) {
+                            VStack(alignment: .leading) {
+                                Text("上下を反対にする").font(Theme.font(17))
+                                Text("下へなぞる(手前に傾ける)と上昇. 本物の飛行機と同じ").font(Theme.font(12, .bold)).opacity(0.6)
+                            }
+                        }
+                        VStack(alignment: .leading) {
+                            Text("感度").font(Theme.font(17))
+                            Slider(value: $bindable.settings.sensitivity, in: 0.5...1.5)
+                        }
+                        LabelTab(text: "音と画面")
+                        VStack(alignment: .leading) {
+                            Text("効果音の大きさ").font(Theme.font(17))
+                            Slider(value: $bindable.settings.soundVolume, in: 0...1)
+                            Text("iPad の消音スイッチ(またはコントロールセンターの消音)がオンのときは鳴りません")
+                                .font(Theme.font(12, .bold)).opacity(0.6)
+                        }
+                        Picker("画質", selection: $bindable.settings.quality) {
+                            ForEach(GameSettings.Quality.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text("「かるい」は木と雲を減らし, 影を短くします(古い iPad 向け)")
+                            .font(Theme.font(12, .bold)).opacity(0.6)
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .paperPanel(padding: 18)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        LabelTab(text: "SchoolMessage 連携")
+                        AccountChip()
+                        Text("""
+                        この iPad の iCloud で SchoolMessage に登録していれば, 自動でログインします. \
+                        パスワードの入力はいりません.
+                        ランキングには SchoolMessage の表示名で載ります. 記録はこの iPad にも保存されます.
+                        """)
+                        .font(Theme.font(14, .bold))
+                        .opacity(0.8)
+                        Button("もう一度たしかめる") { Task { await model.account.refresh() } }
+                            .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 17))
+                    }
+                    .foregroundStyle(Theme.ink)
+                    .paperPanel(padding: 18)
+                    .frame(width: 380)
+                }
+            }
+            .padding(24)
+        }
+    }
+}

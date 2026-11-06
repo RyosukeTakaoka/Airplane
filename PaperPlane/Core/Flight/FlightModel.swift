@@ -1,0 +1,164 @@
+import Foundation
+
+/// 操縦の入力. どちらも -1〜1.
+struct FlightInput: Equatable {
+    /// 左右(正で右へ曲がる).
+    var turn: Float = 0
+    /// 上下(正で機首上げ).
+    var pitch: Float = 0
+
+    static let neutral = FlightInput()
+}
+
+/// 風を教えてくれるもの(コース). テストでは自由に作れるようにプロトコルにしておく.
+protocol WindField {
+    /// その場所・その時刻の風(m/s). 上昇気流も含む.
+    func wind(at position: Vec3, time: Float) -> Vec3
+    /// これより高く上がると揚力が弱まる高さ(上昇気流で無限に上がらないように).
+    func ceiling(at position: Vec3) -> Float
+}
+
+/// 無風(テスト用).
+struct CalmAir: WindField {
+    func wind(at position: Vec3, time: Float) -> Vec3 { .zero }
+    func ceiling(at position: Vec3) -> Float { 10_000 }
+}
+
+/// 紙飛行機の今の状態.
+struct FlightState: Equatable {
+    var position: Vec3
+    var velocity: Vec3
+    /// 方位(0 で -Z, 正で右). 機首の上下(正で上). 傾き(正で右翼が下).
+    var heading: Float
+    var pitch: Float
+    var bank: Float
+    /// 迎え角(空気の流れと機首の角度).
+    var angleOfAttack: Float = 0
+    var airspeed: Float = 0
+    var isStalled = false
+    /// 今受けている風の強さ(カメラの揺れ・効果音に使う).
+    var turbulence: Float = 0
+    /// 上昇気流の中にいるか.
+    var verticalWind: Float = 0
+
+    var basis: Basis { Basis(heading: heading, pitch: pitch, bank: bank) }
+    var speed: Float { velocity.length }
+
+    static func launched(from position: Vec3, direction: Vec3, speed: Float, upAngle: Float = 0.07) -> FlightState {
+        let flat = direction.horizontal.normalized()
+        let heading = atan2(flat.x, -flat.z)
+        let basis = Basis(heading: heading, pitch: upAngle, bank: 0)
+        return FlightState(position: position, velocity: basis.forward * speed,
+                           heading: heading, pitch: upAngle, bank: 0, airspeed: speed)
+    }
+}
+
+/// アーケード向けの空力モデル.
+///
+/// 汎用の剛体物理には頼らず, 紙飛行機らしさに必要な力だけを計算する:
+/// - 揚力: 空気の流れに垂直. 迎え角に比例し, 失速角を超えると急に弱まる.
+/// - 抗力: 流れと反対. 形による抵抗 + 揚力を出すことによる抵抗.
+/// - 重力: 実際より弱め(ゆったり飛ばすため).
+/// - 風: 機体ではなく「空気」が動く. 機体から見た空気の速さで力が決まる.
+/// - 機首は空気の流れの向きへ自然に向き直る(風見鶏の安定). 操縦はその
+///   「落ち着く迎え角」をずらすことで行う.
+///
+/// 描画(RealityKit)とは切り離してあり, 同じ入力なら必ず同じ結果になる.
+struct FlightModel {
+    /// 重力加速度(本物の 62%. 紙飛行機をゆったり飛ばすための値).
+    static let gravity: Float = 6.1
+    /// 物理の 1 コマの長さ. 画面のコマとは別に, この間隔で細かく進める.
+    static let fixedStep: Float = 1.0 / 120.0
+
+    let spec: PlaneSpec
+
+    init(spec: PlaneSpec) { self.spec = spec }
+
+    func step(_ s: inout FlightState, input: FlightInput, wind field: WindField, time: Float, dt: Float) {
+        let spec = self.spec
+        let rawWind = field.wind(at: s.position, time: time)
+        let wind = rawWind * spec.windSensitivity
+        let air = s.velocity - wind
+        let airspeed = max(air.length, 0.01)
+        let flow = air / airspeed
+
+        // 操縦の効き: 遅いほど効かない.
+        let authority = clamp((airspeed - spec.minSpeed * 0.6) / (spec.minSpeed * 0.8), 0.25, 1)
+
+        // --- 機首の上げ下げ: 「飛んでいく向き + 目標の迎え角」へ近づける ---
+        let pathAngle = asin(clamp(flow.y, -1, 1))
+        var targetAoA = spec.trimAngle + clamp(input.pitch, -1, 1) * spec.pitchRange * authority
+        if s.isStalled {
+            // 失速中は機首が下がる(操縦で上げようとしても上がりにくい).
+            targetAoA = min(targetAoA, spec.trimAngle * 0.2) - 0.06
+        }
+        let targetPitch = clamp(pathAngle + targetAoA, -1.25, 1.25)
+        s.pitch += (targetPitch - s.pitch) * approach(spec.pitchResponse, dt)
+
+        // --- 傾き ---
+        let bankLimit = spec.maxBank * (s.isStalled ? 0.5 : 1)
+        let targetBank = clamp(input.turn, -1, 1) * bankLimit
+        s.bank += (targetBank - s.bank) * approach(spec.rollResponse * (0.5 + 0.5 * authority), dt)
+
+        // --- 方位: 飛んでいく向きへ向き直る + 傾けた方へ機首を振る助け ---
+        let flatFlow = flow.horizontal
+        if flatFlow.lengthSquared > 1e-4 {
+            let flowHeading = atan2(flatFlow.x, -flatFlow.z)
+            s.heading += wrapAngle(flowHeading - s.heading) * approach(4.0, dt)
+        }
+        s.heading = wrapAngle(s.heading + sin(s.bank) * spec.yawAssist * authority * dt)
+
+        let basis = s.basis
+
+        // --- 迎え角と揚力係数 ---
+        let aoa = atan2(-air.dot(basis.up), air.dot(basis.forward))
+        var cl = spec.zeroLiftLift + spec.liftSlope * aoa
+        var stalled = false
+        if aoa > spec.stallAngle {
+            let peak = spec.zeroLiftLift + spec.liftSlope * spec.stallAngle
+            cl = max(peak * (1 - (aoa - spec.stallAngle) * 2.8), peak * 0.35)
+            stalled = true
+        }
+        if airspeed < spec.minSpeed { stalled = true }
+        cl = clamp(cl, -0.6, 1.6)
+
+        // 旋回中は, 傾いたぶん減る「上向きの揚力」を少し補う(アーケードらしい操作感).
+        let bankCos = max(cos(s.bank), 0.35)
+        let turnAssist = 1 + spec.turnLiftAssist * (1 / bankCos - 1)
+
+        // 上がりすぎ防止: 天井より上では揚力が弱まる.
+        let ceiling = field.ceiling(at: s.position)
+        let ceilingFade = 1 - smoothstep(ceiling - 8, ceiling + 6, s.position.y) * 0.6
+
+        let q = airspeed * airspeed
+        let liftMagnitude = spec.liftFactor * q * cl * turnAssist * ceilingFade
+        let liftDir = (basis.up - flow * basis.up.dot(flow)).normalized(or: .up)
+        var dragMagnitude = (spec.parasiticDrag + spec.inducedDrag * cl * cl) * q
+        if stalled { dragMagnitude += 0.0025 * q }
+        if airspeed > spec.maxSpeed { dragMagnitude += (airspeed - spec.maxSpeed) * 0.6 }
+
+        let accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
+        s.velocity += accel * dt
+        s.position += s.velocity * dt
+
+        // 失速からは, 十分速くなり迎え角も戻ったら抜ける.
+        if s.isStalled {
+            s.isStalled = !(airspeed > spec.minSpeed * 1.15 && aoa < spec.stallAngle * 0.8)
+        } else {
+            s.isStalled = stalled
+        }
+        s.angleOfAttack = aoa
+        s.airspeed = airspeed
+        s.turbulence = rawWind.horizontal.length * 0.15 + abs(rawWind.y) * 0.08
+        s.verticalWind = rawWind.y
+    }
+
+    /// リングを通ったときの加速. 機首の向きに足す.
+    func applyBoost(_ s: inout FlightState, amount: Float) {
+        s.velocity += s.basis.forward * amount
+        let speed = s.velocity.length
+        let cap = spec.maxSpeed * 1.05
+        if speed > cap { s.velocity *= cap / speed }
+        s.isStalled = false
+    }
+}
