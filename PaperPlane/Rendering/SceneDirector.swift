@@ -73,9 +73,13 @@ final class SceneDirector {
         sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: quality == .high ? 60 : 30, depthBias: 2.0)
 
         // 環境光: 空の画像そのものから. 影の側も空の色でほんのり明るくなる.
-        if let image = assets.cgImage(data.sky, ext: "png"),
-           let env = try? EnvironmentResource.generate(fromEquirectangular: image) {
-            view.environment.lighting.resource = env
+        // iPadOS 18 からの作り方(EnvironmentResource(equirectangular:))は完了を待つ処理なので,
+        // 別の Task で作り, できあがったら差し替える(それまでは標準の環境光で描かれる).
+        if let image = assets.cgImage(data.sky, ext: "png") {
+            Task { @MainActor [weak self] in
+                guard let env = try? await EnvironmentResource(equirectangular: image) else { return }
+                self?.view.environment.lighting.resource = env
+            }
         }
         view.environment.lighting.intensityExponent = log2(max(data.ambient, 0.1)) + Self.ambientExposureOffset
         view.environment.background = .color(UIColor(srgb: data.fog.color))
