@@ -4,6 +4,10 @@
 Blender を Python のモジュール(`bpy`)として使うので, 画面を開かずに,
 同じ結果を何度でも作り直せます. 数字を変えて再実行するだけで調整できます.
 
+## 参考画像
+
+最初に渡された 7 枚の参考画像は [`images/reference/`](images/reference/README.md) にある.
+
 ## 流れ
 
 ```
