@@ -239,9 +239,10 @@ class Layout:
                 z -= 40.0
                 continue
             # 倒れた木(熱帯の川): 川の上に, 低い木と高い木が交互に.
-            if self.in_feature("logs", z) and k % 2 == 0:
+            far_from_cp = all(abs(z - b) > 160.0 for _, b in self.bounds[:-1])
+            if self.in_feature("logs", z) and k % 2 == 0 and far_from_cp:
                 low = (k // 2) % 2 == 0
-                y = self.ref(z) + (3.2 if low else 10.5)
+                y = self.ref(z) + (3.2 if low else 12.0)
                 r = self.right(z)
                 c = np.array([self.px(z), y, z])
                 half = 22.0

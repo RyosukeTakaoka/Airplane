@@ -28,6 +28,12 @@ final class CarpetRig {
             root.addChild(e)
             strips.append(e)
         }
+        // 乗る人(石油王など): Resources/Models/Rider.usdz があれば, じゅうたんのまん中にすわらせる.
+        // くわしい約束は docs/CHARACTER.md.
+        if let rider = try? assets.model("Rider") {
+            rider.position = SIMD3(0, 0.015, 0.12)
+            root.addChild(rider)
+        }
         update(dt: 0, speed01: 0.2, turbulence: 0, climb: 0)
     }
 
