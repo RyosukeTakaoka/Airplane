@@ -81,7 +81,7 @@ class Terrain:
         "valley": dict(w=(8.5, 4.0), rim=(70.0, 55.0), wall=(70.0, 40.0), deep=True, hills=50.0),
         "jungle": dict(w=(12.0, 4.0), rim=(13.0, 7.0), wall=(12.0, 8.0), deep=False, hills=16.0),
         "savanna": dict(w=(11.0, 5.0), rim=(4.5, 3.0), wall=(22.0, 12.0), deep=False, hills=8.0),
-        "icecanyon": dict(w=(9.0, 3.0), rim=(62.0, 28.0), wall=(26.0, 14.0), deep=True, hills=30.0),
+        "icecanyon": dict(w=(11.0, 3.0), rim=(28.0, 12.0), wall=(20.0, 10.0), deep=True, hills=18.0),
     }
     # 下流へ下がる割合(1 m 進むと何 m 下がるか).
     SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026}

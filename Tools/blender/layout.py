@@ -26,11 +26,11 @@ from terrain import Terrain
 ALTITUDE = {
     "river": (9.0, 4.0), "valley": (20.0, 9.0), "coast": (15.0, 5.0), "lake": (13.0, 4.0), "clouds": (29.0, 7.0),
     "jungle": (11.0, 4.0), "forest": (9.0, 3.0), "savanna": (8.0, 3.0), "hills": (5.0, 1.5),
-    "meadow": (8.0, 3.0), "icecanyon": (18.0, 7.0),
+    "meadow": (8.0, 3.0), "icecanyon": (13.0, 5.0),
 }
 START_ALTITUDE = {
     "river": 26.0, "valley": 48.0, "coast": 32.0, "lake": 24.0, "clouds": 34.0,
-    "jungle": 32.0, "forest": 20.0, "savanna": 22.0, "hills": 14.0, "meadow": 20.0, "icecanyon": 42.0,
+    "jungle": 32.0, "forest": 20.0, "savanna": 22.0, "hills": 14.0, "meadow": 20.0, "icecanyon": 30.0,
 }
 SECTION_COUNT = 3
 RING_GAP = (72.0, 18.0)       # リングの間隔(基本, ゆれ)
