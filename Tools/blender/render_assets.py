@@ -1,8 +1,8 @@
-"""アプリの中で使う絵(アイコン・コースの絵・機体の絵)を描いて, アセットカタログに入れる.
+"""アプリの中で使う絵(コースの絵・機体の絵)を描いて, アセットカタログに入れる.
 
 使い方:
     python Tools/blender/render_assets.py            # すべて
-    python Tools/blender/render_assets.py --icon     # アイコンだけ
+    python Tools/blender/render_assets.py --only=course_coast,plane_dart   # 選んだものだけ
 
 コースの絵は「ゲームの追いかけカメラ」と同じ構図, 機体の絵は斜め前から.
 """
@@ -90,16 +90,7 @@ def main():
                                        size=(600, 400), out_dir=WORK, samples=48)
             imageset(f"Plane_{kind}", f"Plane_{kind}.jpg", load_rgb(os.path.join(WORK, f"plane_{kind}.png")))
             print("plane image", kind)
-    preview_course.render_view("countryside", 2, "icon", False, "glider", camera_override=icon_camera,
-                               size=(1024, 1024), out_dir=WORK, samples=64)
-    icon = load_rgb(os.path.join(WORK, "icon.png"))
-    folder = os.path.join(ASSETS, "AppIcon.appiconset")
-    os.makedirs(folder, exist_ok=True)
-    common.write_png(os.path.join(folder, "AppIcon.png"), icon)
-    with open(os.path.join(folder, "Contents.json"), "w") as f:
-        json.dump({"images": [{"filename": "AppIcon.png", "idiom": "universal", "platform": "ios",
-                               "size": "1024x1024"}], "info": {"author": "xcode", "version": 1}}, f, indent=2)
-    print("icon")
+    # アイコンは render_icon.py で作る(景色を入れない, すっきりした絵).
 
 
 if __name__ == "__main__":

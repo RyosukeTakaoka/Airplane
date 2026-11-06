@@ -14,7 +14,8 @@ Tools/blender/course_defs.py   空の色・太陽・霧・地面の色・木の�
         ├─ build_courses.py  小物(木・岩・雲の塔)の USDZ, リング, 空のドーム,
         │                    地面の画像(区画ごと), 高さマップ, コースの JSON
         ├─ preview_course.py 同じ材料から「静止飛行シーン」を組み立てて描く(確認用)
-        └─ render_assets.py  アイコン・コースと機体の絵(アセットカタログ)
+        ├─ render_assets.py  コースと機体の絵(アセットカタログ)
+        └─ render_icon.py    アプリのアイコン(空と雲の上の紙飛行機)
                 │
                 ▼
 RealityKit(アプリ): 高さマップから地形を組み立て, 小物を区画ごとに 1 つにまとめ,

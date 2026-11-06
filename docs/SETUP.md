@@ -61,7 +61,8 @@ python Tools/blender/build_planes.py --render   # 紙飛行機 3 機(USDZ)+ 確�
 python Tools/blender/build_sky.py               # 空・雲・エフェクトの画像
 python Tools/blender/build_courses.py           # 小物の USDZ・地面の画像・高さマップ・コースの JSON
 python Tools/blender/preview_course.py --all    # 静止飛行シーンの確認画像(docs/images/courses)
-python Tools/blender/render_assets.py           # アプリのアイコン・コースと機体の絵
+python Tools/blender/render_assets.py           # コースと機体の絵(アセットカタログ)
+python Tools/blender/render_icon.py             # アプリのアイコン
 ```
 
 コースの雰囲気(空の色・太陽・霧・地面の色・木の種類)は `Tools/blender/course_defs.py`,
