@@ -25,8 +25,9 @@ import numpy as np
 from mathutils import Euler, Vector
 
 sys.path.insert(0, os.path.dirname(__file__))
-import build_planes  # noqa: E402
+import build_carpet  # noqa: E402
 import common  # noqa: E402
+import props as props_mod  # noqa: E402
 import geo  # noqa: E402
 from build_courses import (COURSE_DIR, GROUND_DIR, PropLibrary, flat_water_part,  # noqa: E402
                            river_water_part, terrain_part)
@@ -199,6 +200,7 @@ def build_scene(course_id: str, focus_z: float):
         b_ = atlas.node_tree.nodes.get("Principled BSDF")
         b_.inputs["Emission Color"].default_value = (0.55, 0.62, 0.8, 1)
         b_.inputs["Emission Strength"].default_value = 0.35
+    glow_atlas = emission_material("AtlasGlow", os.path.join(TEX_DIR, "PropAtlas.png"), strength=3.0)
     meshes = {}
     for ch in data["chunks"]:
         if ch["zMin"] > focus_z + 80 or ch["zMax"] < focus_z - 700:
@@ -206,7 +208,8 @@ def build_scene(course_id: str, focus_z: float):
         for name, k, x, y, z, yaw, sx, sy, sz in ch["props"]:
             key = (name, k)
             if key not in meshes:
-                obj = geo.to_blender_mesh(f"P_{name}_{k}", lib.variants[name][k], [atlas])
+                mat = glow_atlas if name in props_mod.GLOW_PROPS else atlas
+                obj = geo.to_blender_mesh(f"P_{name}_{k}", lib.variants[name][k], [mat])
                 meshes[key] = obj.data
                 bpy.data.objects.remove(obj)
             o = bpy.data.objects.new(f"{name}", meshes[key])
@@ -229,20 +232,54 @@ def build_scene(course_id: str, focus_z: float):
     bb.inputs["Base Color"].default_value = (0.25, 0.75, 1.0, 1)
     bb.inputs["Emission Color"].default_value = (0.2, 0.7, 1.0, 1)
     import build_courses
-    ring_part = build_courses.torus(1.0, 0.085)
-    ring_obj = geo.to_blender_mesh("RingSrc", ring_part, [ring_mat])
-    ring_mesh = ring_obj.data
-    bpy.data.objects.remove(ring_obj)
-    for r in data["rings"] + [dict(data["finish"], kind="finish")]:
-        o = bpy.data.objects.new("Ring", ring_mesh.copy() if r["kind"] != "normal" else ring_mesh)
+    shapes = {"gold": build_courses.torus(1.0, 0.085), "ring": build_courses.torus(1.0, 0.085),
+              "rainbow": build_courses.torus(1.0, 0.1), "hex": build_carpet.polygon_ring(6, 0.075),
+              "diamond": build_carpet.polygon_ring(4, 0.08)}
+    shape_meshes = {}
+    for key, part in shapes.items():
+        o = geo.to_blender_mesh(f"RingSrc_{key}", part, [ring_mat])
+        shape_meshes[key] = o.data
+        bpy.data.objects.remove(o)
+    rainbow_mat = emission_material("Rainbow", os.path.join(TEX_DIR, "Ring_Rainbow.png"), strength=1.6)
+    hex_mat = emission_material("HexWhite", color=(1.0, 0.97, 0.85), strength=2.2)
+    gate_mat = emission_material("Gate", color=(0.35, 1.0, 0.85), strength=2.5)
+    warp_mat = emission_material("Warp", color=(0.85, 0.6, 1.0), strength=3.0)
+
+    def place_ring(r, mesh, mat):
+        o = bpy.data.objects.new("Ring", mesh.copy())
         bpy.context.scene.collection.objects.link(o)
-        if r["kind"] != "normal":
-            o.data.materials[0] = boost_mat
+        o.data.materials[0] = mat
         o.location = rk_to_bl(r["p"])
         f = r["f"]
-        # 輪の穴(Blender の Y 方向)を進む向きにそろえる.
         o.rotation_euler = Euler((0, 0, math.atan2(-f[0], -f[2])))
         o.scale = (r["r"],) * 3
+
+    for r in data["rings"]:
+        shape = r.get("shape", "gold")
+        mat = ring_mat
+        if r["kind"] == "boost":
+            mat = boost_mat
+        elif shape == "rainbow":
+            mat = rainbow_mat
+        elif shape in ("hex", "diamond"):
+            mat = hex_mat
+        place_ring(r, shape_meshes.get(shape, shape_meshes["gold"]), mat)
+    for g in data.get("gates", []):
+        place_ring(g, shape_meshes["gold"], gate_mat)
+    place_ring(data["finish"], shape_meshes["gold"], warp_mat)
+
+    # 集めるもの: 宝石(光る水色)と, 夜の森の灯り(光るだいだい色).
+    gem_obj = geo.to_blender_mesh("GemSrc", build_carpet.gem(), [emission_material("GemM", color=(0.4, 0.95, 1.0), strength=2.5)])
+    lantern_obj = geo.to_blender_mesh("LanternSrc", build_carpet.sky_lantern(),
+                                      [emission_material("LanternM", color=(1.0, 0.62, 0.25), strength=4.0)])
+    for c in data.get("collectibles", []):
+        src = lantern_obj if c["kind"] == "lantern" else gem_obj
+        o = bpy.data.objects.new("Item", src.data)
+        bpy.context.scene.collection.objects.link(o)
+        o.location = rk_to_bl(c["p"])
+        o.scale = (0.9,) * 3
+    bpy.data.objects.remove(gem_obj)
+    bpy.data.objects.remove(lantern_obj)
 
     # 空のドーム(ゲームと同じ UV の約束)と太陽.
     dome = geo.to_blender_mesh("Sky", build_courses.sky_dome(), [sky_material(os.path.join(TEX_DIR, data["sky"] + ".png"))])
@@ -293,7 +330,7 @@ def place_plane(plane_obj, pos_rk, fwd_rk, bank_deg=-12.0, pitch_deg=-4.0):
     plane_obj.location = rk_to_bl(pos_rk)
 
 
-def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, plane_kind: str = "glider",
+def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, plane_kind: str = "akane",
                 camera_override=None, size=None, out_dir: str | None = None, samples: int | None = None):
     """ゲームの追いかけカメラで 1 枚描く.
 
@@ -305,10 +342,10 @@ def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, pla
     f = np.array(ring["f"])
     plane_pos = np.array(ring["p"]) - f * 22.0 + np.array([0, 0.8, 0])
     data, terrain = build_scene(course_id, plane_pos[2])
-    tex = build_planes.build_textures()
-    shape = {"dart": build_planes.dart, "glider": build_planes.glider, "stunt": build_planes.stunt}[plane_kind]()
-    plane_objs = build_planes.build_plane(shape, tex)
-    place_plane(plane_objs[0], plane_pos, f)
+    carpet_mat = common.make_pbr_material("CarpetPreview", base_tex=os.path.join(TEX_DIR, f"Carpet_{plane_kind}.png"),
+                                          roughness=0.95)
+    carpet = geo.to_blender_mesh("Carpet", build_carpet.carpet_part(phase=1.3), [carpet_mat])
+    place_plane(carpet, plane_pos, f, bank_deg=-8.0, pitch_deg=-2.0)
 
     up = np.array([0, 1.0, 0])
     cam_pos = plane_pos - f * CAM_BACK + up * CAM_UP
@@ -316,6 +353,9 @@ def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, pla
     lens = 18.0 / math.tan(math.radians(FOV_DEG / 2))
     if camera_override is not None:
         cam_pos, look, lens = camera_override(plane_pos, f)
+    # 空のドームはカメラについていく(ゲームと同じ). ワールドの終わりの方でも空が切れない.
+    if "Sky" in bpy.data.objects:
+        bpy.data.objects["Sky"].location = rk_to_bl(cam_pos)
     add_clouds(data, cam_pos)
 
     w, h = size or ((960, 540) if quick else (1600, 900))
@@ -384,14 +424,16 @@ def fog_amount(dist, start, end):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    args = [a for a in sys.argv[1:] if not a.startswith("--") and not a.isdigit()]
     quick = "--quick" in sys.argv
     targets = [c.id for c in COURSES] if "--all" in sys.argv else args
-    plane_for = {"countryside": "glider", "coast": "dart", "valley": "stunt", "sunset": "glider", "clouds": "dart"}
+    pattern_for = {"nightforest": "kogane", "icecanyon": "ruri", "snowhills": "akane", "coast": "ruri", "clouds": "kogane"}
     for cid in targets:
-        views = [2] if quick else [2, 11, 19]
+        views = [2] if quick else [2, 16, 30]
+        if "--view" in sys.argv:
+            views = [int(sys.argv[sys.argv.index("--view") + 1])]
         for vi in views:
-            render_view(cid, vi, f"{cid}_{vi:02d}", quick, plane_for.get(cid, "glider"))
+            render_view(cid, vi, f"{cid}_{vi:02d}", quick, pattern_for.get(cid, "akane"))
             print("rendered", cid, vi)
 
 

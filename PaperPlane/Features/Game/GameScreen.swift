@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ゲーム画面: 3D の景色 + 数字の表示 + 操作 + ポーズ + 結果.
+/// ゲーム画面: 3D の景色 + 数字の表示 + 操作 + 一時停止 + 失敗のパネル.
 struct GameScreen: View {
     @Environment(AppModel.self) private var model
     let controller: FlightController
@@ -19,8 +19,13 @@ struct GameScreen: View {
             if controller.loadState == .ready {
                 HUDView(hud: controller.hud, course: controller.course)
                     .allowsHitTesting(false)
-                if controller.phase == .aiming {
+                if controller.phase == .aiming, !controller.isPaused {
                     LaunchPrompt(controlMode: model.settings.controlMode)
+                        .allowsHitTesting(false)
+                }
+                if let banner = controller.banner, controller.phase == .flying {
+                    SectionBanner(title: banner.title, hint: banner.hint)
+                        .transition(.move(edge: .top).combined(with: .opacity))
                         .allowsHitTesting(false)
                 }
                 if let toast = controller.toast {
@@ -33,29 +38,34 @@ struct GameScreen: View {
             }
 
             if let stick = touchOrigin, let point = touchPoint, controller.phase == .flying,
-               model.settings.controlMode == .drag {
+               model.settings.controlMode == .drag, !controller.isPaused {
                 StickIndicator(origin: stick, point: point)
                     .allowsHitTesting(false)
             }
 
-            loadingLayer
-
-            if controller.isPaused {
-                PauseMenu(controller: controller)
+            if controller.showsFailurePanel, case .failed(let reason) = controller.phase, !controller.isPaused {
+                FailurePanel(reason: reason, controller: controller)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
 
-            if let result = model.lastResult, controller.result != nil {
-                ResultView(result: result)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            loadingLayer
+
+            if controller.isPaused, controller.loadState == .ready {
+                if let n = controller.countdown {
+                    CountdownView(number: n)
+                } else {
+                    PauseMenu(controller: controller)
+                }
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: controller.toast)
-        .animation(.easeInOut, value: controller.result != nil)
+        .animation(.easeInOut(duration: 0.3), value: controller.showsFailurePanel)
+        .animation(.easeInOut(duration: 0.35), value: controller.banner?.title)
     }
 
     // MARK: - 操作
 
-    /// 画面全体で指を受け取る. 投げる前は「上へはじく」, 飛んでいる間は「なぞる」.
+    /// 画面全体で指を受け取る. スタート前は「タップ(上へはじく)」, 飛んでいる間は「なぞる」.
     private var controlLayer: some View {
         Color.clear
             .contentShape(Rectangle())
@@ -77,9 +87,9 @@ struct GameScreen: View {
                             controller.dragStick = .zero
                         }
                         guard controller.phase == .aiming, controller.loadState == .ready else { return }
-                        // 上へはじいた速さで, 投げる強さを決める. 軽く触っただけでも投げられる.
+                        // 上へはじいた速さで, 走り出す強さを決める. 軽く触っただけでも走り出す.
                         let up = -value.velocity.height
-                        let power = up > 200 ? Float(min(1, up / 2200)) : 0.7
+                        let power = up > 200 ? Float(min(1, up / 2200)) : 0.8
                         controller.launch(power: power)
                     }
             )
@@ -90,7 +100,7 @@ struct GameScreen: View {
             HStack {
                 Spacer()
                 Button {
-                    controller.isPaused = true
+                    controller.pause()
                 } label: {
                     Image(systemName: "pause.fill")
                         .font(.system(size: 22, weight: .bold))
@@ -118,7 +128,7 @@ struct GameScreen: View {
                     ProgressView(value: p)
                         .tint(Theme.coral)
                         .frame(width: 320)
-                    Text("紙を折っています…").font(Theme.font(15, .bold)).opacity(0.6)
+                    Text("じゅうたんを広げています…").font(Theme.font(15, .bold)).opacity(0.6)
                 }
                 .foregroundStyle(Theme.ink)
                 .paperPanel(padding: 30, corner: 26)
@@ -128,9 +138,9 @@ struct GameScreen: View {
             ZStack {
                 SkyBackground(imageName: controller.course.imageName)
                 VStack(spacing: 14) {
-                    Text("コースを読み込めませんでした").font(Theme.font(26))
+                    Text("ワールドを読み込めませんでした").font(Theme.font(26))
                     Text(message).font(Theme.font(15, .bold)).multilineTextAlignment(.center)
-                    Button("もどる") { model.leaveGame(to: .hangar) }
+                    Button("もどる") { model.leaveGame(to: .worlds) }
                         .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 20))
                 }
                 .foregroundStyle(Theme.ink)
@@ -161,7 +171,7 @@ struct StickIndicator: View {
     }
 }
 
-/// 投げる前の案内.
+/// スタート前の案内.
 struct LaunchPrompt: View {
     let controlMode: GameSettings.ControlMode
     @State private var bounce = false
@@ -169,17 +179,20 @@ struct LaunchPrompt: View {
     var body: some View {
         VStack(spacing: 14) {
             Spacer()
-            Image(systemName: "hand.point.up.left.fill")
+            Image(systemName: "hand.tap.fill")
                 .font(.system(size: 54))
                 .foregroundStyle(.white)
                 .shadow(radius: 4)
-                .offset(y: bounce ? -40 : 10)
-                .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: bounce)
+                .offset(y: bounce ? -14 : 6)
+                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: bounce)
             VStack(spacing: 6) {
-                Text("画面を上へはじいて, 投げよう!").font(Theme.font(26))
+                Text("タップして, 飛びたとう!").font(Theme.font(26))
                 Text(controlMode == .drag ? "飛んだら, 指でなぞって操縦(はなすと, まっすぐ)" : "飛んだら, iPad を傾けて操縦")
                     .font(Theme.font(16, .bold))
                     .opacity(0.75)
+                Text("光るゲートをくぐって進もう. 宝石も集めてね")
+                    .font(Theme.font(14, .bold))
+                    .opacity(0.6)
             }
             .foregroundStyle(Theme.ink)
             .paperPanel(padding: 18)
@@ -189,21 +202,51 @@ struct LaunchPrompt: View {
     }
 }
 
+/// 区間の始まりの案内(上に出る).
+struct SectionBanner: View {
+    let title: String
+    let hint: String?
+
+    var body: some View {
+        VStack {
+            VStack(spacing: 4) {
+                Text(title).font(Theme.font(26))
+                if let hint { Text(hint).font(Theme.font(15, .bold)).opacity(0.75) }
+            }
+            .foregroundStyle(Theme.ink)
+            .paperPanel(padding: 14, corner: 18)
+            .padding(.top, 96)
+            Spacer()
+        }
+    }
+}
+
 /// 画面の中央に少しだけ出る言葉.
 struct ToastView: View {
     let toast: FlightController.Toast
 
     var body: some View {
         VStack {
-            Text(toast.text)
-                .font(Theme.font(34))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 26)
-                .padding(.vertical, 10)
-                .background(Capsule().fill(color))
-                .overlay(Capsule().stroke(Theme.ink, lineWidth: 3))
-                .shadow(radius: 6, y: 3)
-                .padding(.top, 120)
+            VStack(spacing: 4) {
+                Text(toast.text)
+                    .font(Theme.font(34))
+                    .foregroundStyle(.white)
+                if let stars = toast.stars {
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { i in
+                            Image(systemName: i < stars ? "star.fill" : "star")
+                                .font(.system(size: 26, weight: .black))
+                                .foregroundStyle(i < stars ? Theme.gold : .white.opacity(0.6))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 10)
+            .background(Capsule().fill(color))
+            .overlay(Capsule().stroke(Theme.ink, lineWidth: 3))
+            .shadow(radius: 6, y: 3)
+            .padding(.top, 190)
             Spacer()
         }
     }
@@ -214,6 +257,32 @@ struct ToastView: View {
         case .blue: return Theme.sky
         case .warning: return Theme.coral
         case .info: return Theme.leaf
+        case .green: return Color(red: 0.2, green: 0.72, blue: 0.6)
+        }
+    }
+}
+
+/// 失敗したとき: 何があったか + 「チェックポイントからやり直す」.
+struct FailurePanel: View {
+    @Environment(AppModel.self) private var model
+    let reason: GameSession.EndReason
+    let controller: FlightController
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.25).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text(reason.message).font(Theme.font(36)).foregroundStyle(Theme.coral)
+                Text(reason.tip).font(Theme.font(16, .bold)).opacity(0.75)
+                Button { controller.retryFromCheckpoint() } label: {
+                    Label("チェックポイントから", systemImage: "flag.fill")
+                }
+                .buttonStyle(PaperButtonStyle(color: Theme.leaf, size: 26))
+                Button("ひとやすみ") { controller.pause() }
+                    .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 18))
+            }
+            .foregroundStyle(Theme.ink)
+            .paperPanel(padding: 30, corner: 26)
         }
     }
 }
@@ -226,19 +295,44 @@ struct PauseMenu: View {
     var body: some View {
         ZStack {
             Color.black.opacity(0.35).ignoresSafeArea()
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 Text("ひとやすみ").font(Theme.font(34)).foregroundStyle(Theme.ink)
-                Button("つづける") { controller.isPaused = false }
-                    .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 24))
-                Button("さいしょから") {
-                    controller.isPaused = false
-                    model.retry()
+                Text(controller.course.title + "  " + "\(controller.hud.section + 1)/\(controller.hud.sectionCount)  "
+                     + controller.hud.sectionTitle)
+                    .font(Theme.font(15, .bold)).foregroundStyle(Theme.ink.opacity(0.7))
+                Button { controller.resume() } label: { Label("つづける", systemImage: "play.fill") }
+                    .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 26))
+                if case .failed = controller.phase {
+                    Button { controller.retryFromCheckpoint() } label: { Label("チェックポイントから", systemImage: "flag.fill") }
+                        .buttonStyle(PaperButtonStyle(color: Theme.leaf, size: 20))
                 }
-                .buttonStyle(PaperButtonStyle(color: Theme.gold, size: 20))
-                Button("やめる") { model.leaveGame(to: .hangar) }
-                    .buttonStyle(PaperButtonStyle(color: Theme.coral, size: 20))
+                Button { model.restartStage() } label: { Label("ワールドの最初から", systemImage: "arrow.counterclockwise") }
+                    .buttonStyle(PaperButtonStyle(color: Theme.gold, size: 18))
+                Button { model.leaveGame(to: .worlds) } label: { Label("ワールドをえらぶ", systemImage: "map.fill") }
+                    .buttonStyle(PaperButtonStyle(color: Theme.coral, size: 18))
+                Text("このまま アプリを閉じても, 次に開くと ここから続けられます")
+                    .font(Theme.font(12, .bold)).foregroundStyle(Theme.ink.opacity(0.6))
             }
             .paperPanel(padding: 30, corner: 26)
         }
+    }
+}
+
+/// 3・2・1.
+struct CountdownView: View {
+    let number: Int
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.15).ignoresSafeArea()
+            Text("\(number)")
+                .font(Theme.font(140))
+                .foregroundStyle(.white)
+                .shadow(color: Theme.ink.opacity(0.6), radius: 0, x: 4, y: 4)
+                .id(number)
+                .transition(.scale(scale: 1.6).combined(with: .opacity))
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: number)
+        .allowsHitTesting(true)
     }
 }

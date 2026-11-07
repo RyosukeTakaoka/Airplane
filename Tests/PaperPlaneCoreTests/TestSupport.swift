@@ -9,7 +9,8 @@ func coursesDirectory() -> URL {
     repoRoot.appendingPathComponent("PaperPlane/Resources/Courses")
 }
 
-let allCourseIDs = ["countryside", "coast", "valley", "sunset", "clouds"]
+/// 3D のワールド(映像のステージをのぞく)全部.
+let allCourseIDs = Campaign.stageIDs.filter { $0 != Campaign.videoStageID }
 
 /// 本物のコースを読み込む.
 func loadWorld(_ id: String) throws -> CourseWorld {
@@ -22,18 +23,24 @@ func loadWorld(_ id: String) throws -> CourseWorld {
 
 /// 平らで何もないテスト用のコース(高さ 0 の地面だけ).
 func flatWorld(length: Float = 3000, startHeight: Float = 40, rings: [CourseData.Ring] = [],
-               updrafts: [CourseData.Updraft] = []) -> CourseWorld {
+               updrafts: [CourseData.Updraft] = [], sections: [CourseData.Section]? = nil,
+               obstacles: [CourseData.Obstacle] = [], collectibles: [CourseData.Collectible]? = nil,
+               winds: [CourseData.WindZone]? = nil, water: String = "none") -> CourseWorld {
     let json = """
     {"id":"flat","title":"t","subtitle":"s","version":1,"length":\(length),"kind":"lake",
      "start":{"p":[0,\(startHeight),0],"f":[0,0,-1]},"rings":[],"finish":{"p":[0,10,\(-length)],"f":[0,0,-1],"r":7.5},
      "updrafts":[],"clouds":[],"path":[[0,0,40],[0,0,\(-length - 200)]],"chunks":[],"far":"f","obstacles":[],
      "sky":"s","rock":"r","sun":{"azimuth":0,"elevation":40,"color":[1,1,1],"intensity":1},"ambient":1,
-     "fog":{"color":[1,1,1],"start":1,"end":2},"water":{"color":[0,0,0],"kind":"none"},
+     "fog":{"color":[1,1,1],"start":1,"end":2},"water":{"color":[0,0,0],"kind":"\(water)"},
      "heightfield":"h","farHeightfield":"h","farZ":[0,0]}
     """
     var data = try! CourseData.decode(from: Data(json.utf8))
     data.rings = rings
     data.updrafts = updrafts
+    data.sections = sections
+    data.obstacles = obstacles
+    data.collectibles = collectibles
+    data.winds = winds
     // path は 20m おきという約束なので作り直す.
     data.path = stride(from: Float(40), through: -length - 200, by: -20).map { [0, 0, $0] }
     let cols = 21, rows = Int((length + 300) / 10)
@@ -54,17 +61,75 @@ struct Autopilot {
         let world = session.world
         let spec = session.spec
         var target: Vec3
-        if let i = session.rings.nextRingIndex(after: s.position) {
+        _ = spec
+        // 次の輪. 近いのに横に大きくずれている輪は, あきらめて次の輪へ(人もそうする).
+        var next = session.rings.nextRingIndex(after: s.position, time: session.time)
+        let heading = Vec3(sin(s.heading), 0, -cos(s.heading))
+        while let i = next {
+            let rp = session.world.data.rings[i].position(at: session.time)
+            let to = (rp - s.position).horizontal
+            let dist = to.length
+            let off = acos(clamp(to.normalized().dot(heading), -1, 1))
+            if dist < 45, off > 0.7, i + 1 < session.world.data.rings.count {
+                next = i + 1
+            } else { break }
+        }
+        // 区間の終わりのゲート(またはワープの輪)が, 次の輪より手前なら, ゲートをねらう.
+        let gate: CourseData.Finish? = session.section < session.sections.count - 1
+            ? session.gate(after: session.section) : world.data.finish
+        let ringZ = next.map { session.world.data.rings[$0].p[2] } ?? -.infinity
+        if let g = gate, g.p[2] > ringZ, s.position.z > g.p[2] {
+            let gp = vec(g.p)
+            let dist = (gp - s.position).length
+            target = gp - vec(g.f).normalized() * clamp(dist * 0.45, 0, 28)
+        } else if let i = next {
             let ring = session.world.data.rings[i]
-            let dist = (ring.position - s.position).length
+            let rp = ring.position(at: session.time)
+            let dist = (rp - s.position).length
             // リングの手前(進入の線の上)をねらう. 近づくほどリングそのものへ.
-            target = ring.position - ring.facing * clamp(dist * 0.45, 0, 28)
+            target = rp - ring.facing * clamp(dist * 0.45, 0, 28)
         } else {
             let ahead = s.position.z - 60
             let p = world.pathPoint(z: ahead)
             target = Vec3(p.x, s.position.y, ahead)
         }
-        let to = target - s.position
+        // 上の輪へは, 近くの上昇気流に寄ってから向かう(人も緑の柱を見て寄る).
+        if target.y > s.position.y + 5 {
+            let ahead = world.data.updrafts.filter { u in
+                let d = s.position.z - u.p[2]
+                return d > 10 && d < 120 && s.position.y < u.top - 6
+            }
+            if let u = ahead.first { target = Vec3(u.p[0], max(target.y, s.position.y + 4), u.p[2]) }
+        }
+        var to = target - s.position
+        // 障害物・崖をよける: 進む先を少しずつ調べ, ぶつかりそうなら横(または上下)へ.
+        let dir = s.velocity.normalized()
+        let right = dir.cross(.up).normalized(or: .right)
+        var dodgeTurn: Float = 0, dodgePitch: Float = 0
+        for d in stride(from: Float(5), through: 40, by: 3) {
+            let q = s.position + dir * d
+            if let i = world.obstacleHit(at: q, scale: 1.25) {
+                let o = world.data.obstacles[i]
+                if o.shape == "capsule" {
+                    // 倒れた木・アーチの上の石: 上か下へ.
+                    dodgePitch = s.position.y > o.p[1] ? 0.9 : -0.7
+                } else {
+                    let c = o.shape == "sphere" ? vec(o.p) : Vec3(o.p[0], q.y, o.p[2])
+                    dodgeTurn = (s.position - c).dot(right) > 0 ? 1 : -1
+                }
+                break
+            }
+            if world.surfaceHeight(x: q.x, z: q.z) > q.y - 1.5 {
+                // 崖: 道の中心の方へ曲がって, 上がる.
+                let center = world.pathPoint(z: q.z).x
+                dodgeTurn = (center - s.position.x) * right.x > 0 ? 1 : -1
+                dodgePitch = 0.6
+                break
+            }
+        }
+        if dodgeTurn != 0 || dodgePitch != 0 {
+            to = to + right * (dodgeTurn * 25)
+        }
         let desiredHeading = atan2(to.x, -to.z)
         let headingError = wrapAngle(desiredHeading - s.heading)
         var turn = clamp(headingError * 2.6 * aggressiveness, -1, 1)
@@ -75,16 +140,18 @@ struct Autopilot {
         // 遅くなったら機首を下げて速さを取り戻す(失速しないように).
         let slow = clamp((spec.cruiseSpeed * 0.85 - s.airspeed) / 3, 0, 1)
         pitch -= slow * 1.2
+        if dodgeTurn != 0 { turn = clamp(turn + dodgeTurn * 0.8, -1, 1) }
+        if dodgePitch != 0 { pitch = dodgePitch }
         if session.altitude < 3 { pitch = max(pitch, 0.6); turn *= 0.3 }
         if s.isStalled { pitch = -0.6 }
         return FlightInput(turn: turn, pitch: clamp(pitch, -1, 1))
     }
 }
 
-/// 1 回飛ばして結果を返す.
-func fly(_ kind: PlaneKind, in world: CourseWorld, pilot: Autopilot? = Autopilot(), power: Float = 1,
-         maxTime: Float = 400) -> GameSession {
-    var session = GameSession(spec: .spec(for: kind), world: world)
+/// 1 回飛ばして結果を返す(失敗したら, そこで終わり).
+func fly(in world: CourseWorld, pilot: Autopilot? = Autopilot(), power: Float = 1,
+         tuning: FlightTuning = .standard, maxTime: Float = 400) -> GameSession {
+    var session = GameSession(spec: .carpet, world: world, tuning: tuning)
     _ = session.launch(power: power)
     let frame: Float = 1.0 / 60.0
     var t: Float = 0
@@ -94,4 +161,23 @@ func fly(_ kind: PlaneKind, in world: CourseWorld, pilot: Autopilot? = Autopilot
         t += frame
     }
     return session
+}
+
+/// チェックポイントからやり直しながら, ワールドの最後まで飛ぶ. (セッション, 失敗した回数).
+func flyWorld(_ world: CourseWorld, pilot: Autopilot = Autopilot(), tuning: FlightTuning = .standard,
+              maxTime: Float = 900) -> (GameSession, Int) {
+    var session = GameSession(spec: .carpet, world: world, tuning: tuning)
+    _ = session.launch(power: 0.8)
+    let frame: Float = 1.0 / 60.0
+    var t: Float = 0
+    var fails = 0
+    while !session.isCleared && t < maxTime && fails < 30 {
+        if session.isFailed {
+            fails += 1
+            session.respawn()
+        }
+        _ = session.advance(by: frame, input: pilot.input(for: session))
+        t += frame
+    }
+    return (session, fails)
 }

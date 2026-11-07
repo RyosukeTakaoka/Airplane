@@ -66,15 +66,38 @@ struct CourseWorld: WindField {
 
     /// これより下に行くと「着地」になる高さ(地面・水面・雲の塔).
     func collisionHeight(x: Float, z: Float) -> Float {
-        var h = max(groundHeight(x: x, z: z), waterHeight(z: z))
-        for o in data.obstacles {
+        var h = surfaceHeight(x: x, z: z)
+        for o in data.obstacles where o.shape == nil && o.bottom == nil {
             let dx = x - o.p[0], dz = z - o.p[2]
             if dx * dx + dz * dz < o.r * o.r { h = max(h, o.top) }
         }
         return h
     }
 
-    enum Surface: Equatable { case ground, water, cloud }
+    /// 地面と水面の高い方(障害物は入れない).
+    func surfaceHeight(x: Float, z: Float) -> Float {
+        max(groundHeight(x: x, z: z), waterHeight(z: z))
+    }
+
+    func floorHeight(at position: Vec3) -> Float {
+        surfaceHeight(x: position.x, z: position.z)
+    }
+
+    /// 地面の傾き(1 m 進むと何 m 上がるか). 崖に横からぶつかったかを見分ける.
+    func slope(x: Float, z: Float) -> Float {
+        let e: Float = 1.5
+        let dx = (groundHeight(x: x + e, z: z) - groundHeight(x: x - e, z: z)) / (2 * e)
+        let dz = (groundHeight(x: x, z: z + e) - groundHeight(x: x, z: z - e)) / (2 * e)
+        return (dx * dx + dz * dz).squareRoot()
+    }
+
+    /// 障害物に当たったか. 当たったら, その障害物の番号.
+    func obstacleHit(at q: Vec3, scale: Float) -> Int? {
+        for (i, o) in data.obstacles.enumerated() where o.contains(q, scale: scale) { return i }
+        return nil
+    }
+
+    enum Surface: String, Equatable, Codable { case ground, water, cloud }
 
     /// 着地した場所が何か(効果音・演出を変えるため).
     func surface(at position: Vec3) -> Surface {
@@ -93,6 +116,7 @@ struct CourseWorld: WindField {
         for u in data.updrafts {
             w.y += updraftStrength(u, at: position)
         }
+        w += crosswind(at: position, time: time)
         // 道から大きく外れたら, 道へ戻す風が吹く(見えない壁のかわり).
         let off = lateralOffset(of: position)
         let limit: Float = 150
@@ -113,8 +137,29 @@ struct CourseWorld: WindField {
         return u.strength * radial * radial * vertical
     }
 
+    /// 横風の場所の風. 端は 30 m かけて強くなり, 息をするように少し強弱がある.
+    func crosswind(at position: Vec3, time: Float) -> Vec3 {
+        guard let zones = data.winds else { return .zero }
+        var w = Vec3.zero
+        for zone in zones {
+            let hi = max(zone.z0, zone.z1), lo = min(zone.z0, zone.z1)
+            let k = smoothstep(lo - 30, lo + 30, position.z) * (1 - smoothstep(hi - 30, hi + 30, position.z))
+            guard k > 0 else { continue }
+            let breath = 0.8 + 0.2 * sin(time * 0.9 + zone.z0 * 0.01)
+            w += vec(zone.v) * (k * breath)
+        }
+        return w
+    }
+
+    /// その場所に横風が吹いているか(画面の矢印のため). 風の向き(水平)を返す.
+    func crosswindDirection(at position: Vec3) -> Vec3? {
+        let w = crosswind(at: position, time: 0)
+        return w.horizontal.length > 1.5 ? w.horizontal : nil
+    }
+
     func ceiling(at position: Vec3) -> Float {
-        data.start.p[1] + 26
+        // 道の高さ(川の水面など)が上がっていくコースでも, 上がれる余地を残す.
+        max(data.start.p[1] + 26, pathPoint(z: position.z).waterY + 50)
     }
 
     /// 道から外れすぎていて, 注意を出すべきか.

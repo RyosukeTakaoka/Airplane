@@ -44,6 +44,10 @@ final class FlightEffects {
     private let burstBlue = Entity()
     private let puff = Entity()
     private let splash = Entity()
+    private let burstGem = Entity()
+    // ワープ: 前から後ろへ流れる光の筋.
+    private let warpFX = Entity()
+    private var lastPlane: FlightState?
 
     // 影.
     private let shadow: ModelEntity
@@ -111,6 +115,23 @@ final class FlightEffects {
         burst(burstBlue, color: UIColor(red: 0.5, green: 0.9, blue: 1, alpha: 1), count: 60, image: starTex, size: 0.18, speed: 6)
         burst(puff, color: UIColor(white: 1, alpha: 0.6), count: 30, image: softTex, size: 1.2, speed: 1.5)
         burst(splash, color: UIColor(red: 0.85, green: 0.95, blue: 1, alpha: 0.9), count: 70, image: softTex, size: 0.22, speed: 3.5)
+        burst(burstGem, color: UIColor(red: 0.85, green: 1.0, blue: 1.0, alpha: 1), count: 40, image: starTex, size: 0.12, speed: 3.2)
+
+        var w = ParticleEmitterComponent()
+        w.emitterShape = .box
+        w.emitterShapeSize = SIMD3(14, 9, 2)
+        w.emissionDirection = SIMD3(0, 0, 1)
+        w.speed = 60
+        w.mainEmitter.birthRate = 0
+        w.mainEmitter.lifeSpan = 0.5
+        w.mainEmitter.size = 0.05
+        w.mainEmitter.stretchFactor = 30
+        w.mainEmitter.color = .evolving(start: .single(UIColor(red: 0.9, green: 0.85, blue: 1, alpha: 1)),
+                                        end: .single(UIColor(red: 0.6, green: 0.8, blue: 1, alpha: 0)))
+        w.mainEmitter.blendMode = .additive
+        if let streakTex { w.mainEmitter.image = streakTex }
+        warpFX.components.set(w)
+        root.addChild(warpFX)
 
         setupAmbient(course: course, image: softTex)
         root.addChild(ambient)
@@ -125,6 +146,52 @@ final class FlightEffects {
         p.mainEmitter.opacityCurve = .gradualFadeInOut
         if let image { p.mainEmitter.image = image }
         let color: UIColor
+        if course.ambientFX == "fireflies" {
+            // ほたる: 黄緑の光の粒が, ゆっくりただよう.
+            p.emitterShapeSize = SIMD3(50, 16, 50)
+            p.mainEmitter.birthRate = 28
+            p.mainEmitter.size = 0.07
+            p.mainEmitter.lifeSpan = 4
+            p.mainEmitter.blendMode = .additive
+            p.mainEmitter.acceleration = SIMD3(0, 0.1, 0)
+            p.mainEmitter.color = .constant(.single(UIColor(red: 0.75, green: 1.0, blue: 0.45, alpha: 0.95)))
+            ambient.components.set(p)
+            return
+        }
+        switch course.kind {
+        case "jungle":   // 花粉と小さな光
+            p.mainEmitter.birthRate = 18
+            p.mainEmitter.size = 0.04
+            p.mainEmitter.blendMode = .additive
+            p.mainEmitter.color = .constant(.single(UIColor(red: 1.0, green: 1.0, blue: 0.75, alpha: 0.6)))
+            ambient.components.set(p)
+            return
+        case "savanna":  // 金色の砂ぼこり
+            p.mainEmitter.birthRate = 22
+            p.mainEmitter.size = 0.05
+            p.mainEmitter.acceleration = SIMD3(0.4, 0.05, 0)
+            p.mainEmitter.color = .constant(.single(UIColor(red: 1.0, green: 0.88, blue: 0.6, alpha: 0.6)))
+            ambient.components.set(p)
+            return
+        case "hills", "icecanyon":  // 雪と氷のきらめき
+            p.mainEmitter.birthRate = 40
+            p.mainEmitter.size = 0.045
+            p.mainEmitter.acceleration = SIMD3(0, -0.3, 0)
+            p.mainEmitter.blendMode = .additive
+            p.mainEmitter.color = .constant(.single(course.kind == "icecanyon"
+                ? UIColor(red: 0.9, green: 0.85, blue: 1.0, alpha: 0.85) : UIColor(white: 1, alpha: 0.85)))
+            ambient.components.set(p)
+            return
+        case "meadow":   // 白い花びら
+            p.mainEmitter.birthRate = 24
+            p.mainEmitter.size = 0.06
+            p.mainEmitter.acceleration = SIMD3(0.25, -0.15, 0)
+            p.mainEmitter.color = .constant(.single(UIColor(white: 1, alpha: 0.85)))
+            ambient.components.set(p)
+            return
+        default:
+            break
+        }
         switch course.kind {
         case "river":   // 桜の花びら
             color = UIColor(red: 1.0, green: 0.78, blue: 0.86, alpha: 0.9)
@@ -160,6 +227,7 @@ final class FlightEffects {
     /// tips: 左右の翼の先の位置. floorY: 機体の真下の地面(水面)の高さ.
     func update(plane: FlightState, spec: PlaneSpec, tips: (Vec3, Vec3), camera: Vec3, floorY: Float,
                 flying: Bool, dt: Float) {
+        lastPlane = plane
         let speed01 = clamp((plane.speed - spec.minSpeed) / (spec.maxSpeed - spec.minSpeed), 0, 1)
         updateTrails(tips: tips, camera: camera, active: flying && plane.speed > spec.minSpeed * 1.1, dt: dt)
         updateStreaks(plane: plane, camera: camera, speed01: speed01, active: flying, dt: dt)
@@ -170,7 +238,7 @@ final class FlightEffects {
         shadow.isEnabled = visible
         if visible {
             shadow.position = Vec3(plane.position.x, floorY + 0.06, plane.position.z)
-            let size = 0.9 + altitude * 0.06
+            let size = 1.6 + altitude * 0.07
             shadow.scale = SIMD3(size, 1, size * 1.15)
             shadow.orientation = simd_quatf(angle: plane.heading, axis: SIMD3(0, -1, 0))
             let level = clamp(Int((1 - altitude / 25) * 5), 0, 4)
@@ -270,6 +338,26 @@ final class FlightEffects {
     }
 
     // MARK: - 出来事
+
+    func gemBurst(at position: Vec3) {
+        burstGem.position = position
+        if var p = burstGem.components[ParticleEmitterComponent.self] {
+            p.burst()
+            burstGem.components.set(p)
+        }
+    }
+
+    /// ワープの光の筋. strength 0〜1.
+    func warpStreaks(strength: Float) {
+        guard let plane = lastPlane else { return }
+        let f = plane.basis.forward
+        warpFX.position = plane.position + f * 22
+        warpFX.orientation = simd_quatf(from: SIMD3(0, 0, 1), to: simd_normalize(-f))
+        if var p = warpFX.components[ParticleEmitterComponent.self] {
+            p.mainEmitter.birthRate = 600 * strength
+            warpFX.components.set(p)
+        }
+    }
 
     func ringBurst(at position: Vec3, boost: Bool) {
         let e = boost ? burstBlue : burstGold

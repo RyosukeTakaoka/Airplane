@@ -1,88 +1,275 @@
 import Foundation
 
-/// 1 回のフライト(投げてから着地するまで)の進行役.
+/// 1 つのワールド(3 つの区間)を飛ぶあいだの進行役.
 ///
 /// 画面のコマごとに `advance(by:input:)` を呼ぶと, 中で物理を 1/120 秒ずつ
-/// 進め, その間に起きた出来事(リング・失速・着地など)を返す.
+/// 進め, その間に起きた出来事(リング・区間クリア・失敗など)を返す.
 /// 描画や音はその出来事を見て演出を出す. ここ自体は画面のことを何も知らない.
+///
+/// ## 区間とチェックポイント
+/// ワールドは区間に分かれていて, 区間の終わりを通ると次の区間の始まりが
+/// チェックポイントになる. 失敗したら `respawn()` でその区間の最初から.
+/// 区間の点・リング・集めたものも, 区間の最初の状態に戻る.
+///
+/// ## 途中で閉じても続きから
+/// `snapshot` に, その瞬間の状態がすべて入る(位置・速さ・向き・時間・点…).
+/// `init(spec:world:tuning:restoring:)` で, その瞬間から続けられる.
 struct GameSession {
-    enum Phase: Equatable {
-        /// 投げる前(手に持っている).
+    enum Phase: Equatable, Codable {
+        /// スタート前(じゅうたんが浮いて待っている).
         case ready
-        /// 手を離した直後. 少しのあいだ操縦が効かない.
+        /// 走り出した直後. 少しのあいだ操縦が効かない.
         case launching(elapsed: Float)
         case flying
-        case ended(EndReason)
+        /// 失敗(チェックポイントからやり直すのを待っている).
+        case failed(EndReason)
+        /// 最後の区間を抜けた(ワールドクリア).
+        case cleared
     }
 
-    enum EndReason: Equatable {
+    enum EndReason: Equatable, Codable {
+        /// ゆっくり降りてしまった.
         case landed(CourseWorld.Surface)
-        case finished
+        /// 強くぶつかった(急降下・崖).
         case crashed(CourseWorld.Surface)
+        /// 木・岩・柱などにぶつかった.
+        case hitObstacle
+        /// チェックポイントのゲート(またはワープの輪)を通らなかった.
+        case missedGate
+    }
+
+    /// 1 つの区間の結果.
+    struct SectionResult: Equatable, Codable {
+        var index: Int
+        var time: Float
+        var rings: Int
+        var ringTotal: Int
+        var gems: Int
+        /// ★の数(1〜3): クリア / リング 8 割 / タイム.
+        var stars: Int
     }
 
     enum Event: Equatable {
         case launched(power: Float)
         case ringPassed(index: Int, perfect: Bool, boost: Bool, combo: Int)
         case ringMissed(index: Int)
+        case collected(index: Int)
         case stallStarted
         case stallEnded
         case enteredUpdraft
-        case finished
-        case ended(EndReason)
+        case touchedGround(CourseWorld.Surface)
+        /// 区間を抜けた. その結果.
+        case sectionCleared(SectionResult)
+        /// 次の区間に入った(ここがチェックポイント).
+        case checkpoint(section: Int)
+        case failed(EndReason)
+        /// ワールドクリア(最後のワープの輪を通った).
+        case cleared
         case offCourseWarning(Bool)
+        case crosswind(Bool)
+        case lowFlying(Bool)
+    }
+
+    /// その瞬間の状態(保存して, 続きから遊ぶため).
+    struct Snapshot: Equatable, Codable {
+        var phase: Phase
+        var state: FlightState
+        var ringsCollected: [Int]
+        var ringsMissed: [Int]
+        var combo: ComboCounter
+        var score: ScoreBreakdown
+        var time: Float
+        var section: Int
+        var sectionTime: Float
+        var sectionStartScore: ScoreBreakdown
+        var sectionStartCombo: ComboCounter
+        var results: [SectionResult]
+        var collected: [Int]
+        var collectedThisSection: [Int]
+        var accumulator: Float = 0
     }
 
     let spec: PlaneSpec
     let world: CourseWorld
+    let tuning: FlightTuning
+    let sections: [CourseData.Section]
     private let model: FlightModel
     private(set) var phase: Phase = .ready
     private(set) var state: FlightState
     private(set) var rings: RingTracker
     private(set) var combo = ComboCounter()
     private(set) var score = ScoreBreakdown()
+    /// ワールドに入ってからの時間(動くゲートの位置もこの時間で決まる).
     private(set) var time: Float = 0
+    /// 今の区間の番号と, 区間に入ってからの時間.
+    private(set) var section = 0
+    private(set) var sectionTime: Float = 0
+    /// クリアした区間の結果(このワールドで).
+    private(set) var results: [SectionResult] = []
+    /// 集めたもの(番号).
+    private(set) var collected: Set<Int> = []
+    private var collectedThisSection: Set<Int> = []
+    private var sectionStartScore = ScoreBreakdown()
+    private var sectionStartCombo = ComboCounter()
     /// 物理を進めきれずに残った時間(次のコマに持ち越す).
     private var accumulator: Float = 0
     private var inUpdraft = false
     private var warnedOffCourse = false
-    private var finishPassed = false
+    private var inWind = false
+    private var lowFlying = false
+    private var lastTouch: Float = -10
+    /// リング・集めるものが, どの区間にあるか.
+    private let ringSection: [Int]
+    private let collectibleSection: [Int]
 
-    /// 投げた直後, 操縦が効かない時間.
+    /// 走り出した直後, 操縦が効かない時間.
     static let launchDuration: Float = 0.55
+    /// 集めるものに触れたとみなす距離(m).
+    static let collectRadius: Float = 2.6
+    /// 「すれすれ」とみなす地面からの高さ(m).
+    static let lowFlyHeight: Float = 3.5
 
-    init(spec: PlaneSpec, world: CourseWorld) {
+    init(spec: PlaneSpec, world: CourseWorld, tuning: FlightTuning = .standard) {
         self.spec = spec
         self.world = world
-        self.model = FlightModel(spec: spec)
+        self.tuning = tuning
+        self.model = FlightModel(spec: spec, tuning: tuning)
+        let sections = world.data.sectionList
+        self.sections = sections
         let start = world.data.start
-        let dir = vec(start.f ?? [0, 0, -1])
-        self.state = FlightState.launched(from: vec(start.p), direction: dir, speed: 0)
+        self.state = FlightState.launched(from: vec(start.p), direction: vec(start.f ?? [0, 0, -1]), speed: 0)
         self.rings = RingTracker(rings: world.data.rings)
+        self.ringSection = world.data.rings.map { Self.sectionIndex(z: $0.p[2], in: sections) }
+        self.collectibleSection = (world.data.collectibles ?? []).map { Self.sectionIndex(z: $0.p[2], in: sections) }
     }
 
+    /// 保存しておいた瞬間から続ける.
+    init(spec: PlaneSpec, world: CourseWorld, tuning: FlightTuning = .standard, restoring snap: Snapshot) {
+        self.init(spec: spec, world: world, tuning: tuning)
+        phase = snap.phase
+        state = snap.state
+        rings.restore(collected: Set(snap.ringsCollected), missed: Set(snap.ringsMissed))
+        combo = snap.combo
+        score = snap.score
+        time = snap.time
+        section = min(max(snap.section, 0), sections.count - 1)
+        sectionTime = snap.sectionTime
+        sectionStartScore = snap.sectionStartScore
+        sectionStartCombo = snap.sectionStartCombo
+        results = snap.results
+        collected = Set(snap.collected)
+        collectedThisSection = Set(snap.collectedThisSection)
+        accumulator = snap.accumulator
+    }
+
+    var snapshot: Snapshot {
+        Snapshot(phase: phase, state: state, ringsCollected: rings.collected.sorted(), ringsMissed: rings.missed.sorted(),
+                 combo: combo, score: score, time: time, section: section, sectionTime: sectionTime,
+                 sectionStartScore: sectionStartScore, sectionStartCombo: sectionStartCombo, results: results,
+                 collected: collected.sorted(), collectedThisSection: collectedThisSection.sorted(),
+                 accumulator: accumulator)
+    }
+
+    static func sectionIndex(z: Float, in sections: [CourseData.Section]) -> Int {
+        for (i, s) in sections.enumerated() where z > s.zEnd { return i }
+        return max(sections.count - 1, 0)
+    }
+
+    // MARK: - 状態
+
     var isOver: Bool {
-        if case .ended = phase { return true }
+        switch phase {
+        case .failed, .cleared: return true
+        default: return false
+        }
+    }
+
+    var isFailed: Bool {
+        if case .failed = phase { return true }
         return false
     }
+
+    var isCleared: Bool { phase == .cleared }
 
     var distance: Float { world.distance(of: state.position) }
 
     /// 地面からの高さ.
     var altitude: Float {
-        state.position.y - world.collisionHeight(x: state.position.x, z: state.position.z)
+        state.position.y - world.surfaceHeight(x: state.position.x, z: state.position.z)
     }
 
-    /// 投げる. power は 0〜1(はじいた強さ).
+    var currentSection: CourseData.Section { sections[section] }
+
+    /// 区間の中でどこまで進んだか(0〜1).
+    var sectionProgress: Float {
+        let s = currentSection
+        return clamp((s.zStart - state.position.z) / max(s.zStart - s.zEnd, 1), 0, 1)
+    }
+
+    func ringIndices(inSection i: Int) -> [Int] {
+        ringSection.indices.filter { ringSection[$0] == i }
+    }
+
+    func collectibleIndices(inSection i: Int) -> [Int] {
+        collectibleSection.indices.filter { collectibleSection[$0] == i }
+    }
+
+    /// その区間で取れるリングの数(分かれ道は, 多い方の道の数だけ数える).
+    func ringTotal(inSection i: Int) -> Int {
+        var main = 0
+        var branches: [Int: Int] = [:]
+        for idx in ringIndices(inSection: i) {
+            if let b = world.data.rings[idx].branch { branches[b, default: 0] += 1 } else { main += 1 }
+        }
+        return main + (branches.values.max() ?? 0)
+    }
+
+    func ringsCollected(inSection i: Int) -> Int {
+        ringIndices(inSection: i).filter { rings.isCollected($0) }.count
+    }
+
+    var totalCollectibles: Int { world.data.collectibles?.count ?? 0 }
+
+    // MARK: - 操作
+
+    /// スタートする. power は 0〜1(はじいた強さ).
     mutating func launch(power: Float) -> [Event] {
         guard phase == .ready else { return [] }
         let p = clamp(power, 0.35, 1)
         let start = world.data.start
-        let dir = vec(start.f ?? [0, 0, -1])
-        state = FlightState.launched(from: vec(start.p), direction: dir, speed: spec.launchSpeed * (0.55 + 0.45 * p),
-                                     upAngle: 0.05 + 0.06 * p)
+        state = FlightState.launched(from: vec(start.p), direction: vec(start.f ?? [0, 0, -1]),
+                                     speed: spec.launchSpeed * (0.75 + 0.25 * p), upAngle: 0.04 + 0.04 * p)
         phase = .launching(elapsed: 0)
         return [.launched(power: p)]
+    }
+
+    /// ワープで前のワールドから来たとき: 待たずに, 飛んでいる状態で始める.
+    mutating func startFlying() {
+        guard phase == .ready else { return }
+        let start = world.data.start
+        state = FlightState.launched(from: vec(start.p), direction: vec(start.f ?? [0, 0, -1]),
+                                     speed: spec.cruiseSpeed * 1.08, upAngle: 0.03)
+        phase = .launching(elapsed: Self.launchDuration * 0.4)
+    }
+
+    /// 失敗したあと, 今の区間の最初(チェックポイント)からやり直す.
+    mutating func respawn() {
+        guard isFailed else { return }
+        let cp = currentSection.checkpoint
+        state = FlightState.launched(from: vec(cp.p), direction: vec(cp.f ?? [0, 0, -1]),
+                                     speed: spec.cruiseSpeed * 1.08, upAngle: 0.03)
+        rings.reset(ringIndices(inSection: section))
+        score = sectionStartScore
+        combo = sectionStartCombo
+        collected.subtract(collectedThisSection)
+        collectedThisSection = []
+        sectionTime = 0
+        accumulator = 0
+        inUpdraft = false
+        warnedOffCourse = false
+        inWind = false
+        lowFlying = false
+        phase = .launching(elapsed: 0)
     }
 
     mutating func advance(by frameTime: Float, input: FlightInput) -> [Event] {
@@ -97,6 +284,8 @@ struct GameSession {
         return events
     }
 
+    // MARK: - 1 コマ
+
     private mutating func substep(_ dt: Float, input: FlightInput) -> [Event] {
         var events: [Event] = []
         var effectiveInput = input
@@ -106,18 +295,19 @@ struct GameSession {
             phase = e >= Self.launchDuration ? .flying : .launching(elapsed: e)
         }
         time += dt
+        sectionTime += dt
         let before = state.position
         let wasStalled = state.isStalled
         model.step(&state, input: effectiveInput, wind: world, time: time, dt: dt)
 
         // リング.
-        for r in rings.update(from: before, to: state.position) {
+        for r in rings.update(from: before, to: state.position, time: time) {
             switch r {
             case .passed(let index, let perfect, let boost):
                 score.rings += 1
                 if perfect { score.perfectRings += 1 }
                 score.comboPoints += combo.hit()
-                score.bestCombo = combo.best
+                score.bestCombo = max(score.bestCombo, combo.best)
                 model.applyBoost(&state, amount: spec.ringBoost * (boost ? 2.0 : 1.0) * (perfect ? 1.15 : 1.0))
                 events.append(.ringPassed(index: index, perfect: perfect, boost: boost, combo: combo.current))
             case .missed(let index):
@@ -126,12 +316,20 @@ struct GameSession {
             }
         }
 
-        // ゴール.
-        if !finishPassed, crossedFinish(from: before, to: state.position) {
-            finishPassed = true
-            score.finished = true
-            score.timeBonus = ScoreBreakdown.timeBonus(for: time, courseLength: world.data.length)
-            events.append(.finished)
+        // 集めるもの: この 1 コマで動いた線分の近くにあれば取る.
+        if let items = world.data.collectibles {
+            for (i, item) in items.enumerated() where !collected.contains(i) {
+                let c = item.position
+                guard abs(c.z - state.position.z) < 6 else { continue }
+                let ab = state.position - before
+                let t = clamp((c - before).dot(ab) / max(ab.lengthSquared, 1e-6), 0, 1)
+                if (c - (before + ab * t)).lengthSquared < Self.collectRadius * Self.collectRadius {
+                    collected.insert(i)
+                    collectedThisSection.insert(i)
+                    score.gems += 1
+                    events.append(.collected(index: i))
+                }
+            }
         }
 
         // 失速.
@@ -141,6 +339,23 @@ struct GameSession {
         let up = state.verticalWind > 2.5
         if up && !inUpdraft { events.append(.enteredUpdraft) }
         inUpdraft = up
+
+        // 横風.
+        let windy = world.crosswindDirection(at: state.position) != nil
+        if windy != inWind {
+            inWind = windy
+            events.append(.crosswind(windy))
+        }
+
+        // すれすれボーナス.
+        if world.data.lowBonus == true, phase == .flying {
+            let low = altitude < Self.lowFlyHeight
+            if low { score.lowFlyTime += dt }
+            if low != lowFlying {
+                lowFlying = low
+                events.append(.lowFlying(low))
+            }
+        }
 
         // コースから外れそう.
         let far = world.isFarFromPath(state.position)
@@ -152,31 +367,121 @@ struct GameSession {
         score.distance = max(score.distance, world.distance(of: state.position))
         score.flightTime = time
 
-        // 着地.
-        let floor = world.collisionHeight(x: state.position.x, z: state.position.z)
+        // 区間の終わりのゲート: 通れば次の区間がチェックポイントになる. 外を通ったら失敗.
+        if section < sections.count - 1, let gate = gate(after: section) {
+            switch Self.cross(gate, from: before, to: state.position) {
+            case .inside:
+                events.append(.sectionCleared(finishSection()))
+                section += 1
+                sectionTime = 0
+                sectionStartScore = score
+                sectionStartCombo = combo
+                collectedThisSection = []
+                events.append(.checkpoint(section: section))
+            case .outside:
+                events += fail(.missedGate)
+                return events
+            case .none:
+                break
+            }
+        }
+        // ゲートの無いワールド(テスト用など)は, z で区間を進める.
+        while world.data.gates == nil, section < sections.count - 1, state.position.z < sections[section].zEnd {
+            events.append(.sectionCleared(finishSection()))
+            section += 1
+            sectionTime = 0
+            sectionStartScore = score
+            sectionStartCombo = combo
+            collectedThisSection = []
+            events.append(.checkpoint(section: section))
+        }
+
+        // 最後の区間: ワープの輪(ゴール)を通ったらワールドクリア. 外を通ったら失敗.
+        if section == sections.count - 1 {
+            switch Self.cross(world.data.finish, from: before, to: state.position) {
+            case .inside:
+                score.finished = true
+                events.append(.sectionCleared(finishSection()))
+                phase = .cleared
+                events.append(.cleared)
+                return events
+            case .outside:
+                events += fail(.missedGate)
+                return events
+            case .none:
+                break
+            }
+        }
+
+        // 障害物.
+        if world.obstacleHit(at: state.position, scale: tuning.obstacleScale) != nil {
+            events += fail(.hitObstacle)
+            return events
+        }
+
+        // 地面・水面.
+        let floor = world.surfaceHeight(x: state.position.x, z: state.position.z)
         if state.position.y <= floor + 0.12 {
-            state.position.y = floor + 0.12
             let surface = world.surface(at: state.position)
-            // 急な角度・速さでぶつかったら「衝突」. ゆっくりなら「着地」.
-            let steep = state.velocity.y < -6 || state.speed > spec.maxSpeed * 0.85
-            let reason: EndReason = finishPassed ? .finished : (steep ? .crashed(surface) : .landed(surface))
-            phase = .ended(reason)
-            events.append(.ended(reason))
-        } else if finishPassed && distance > world.data.length + 220 {
-            // ゴールのずっと先まで飛び続けたら, そこで終わり.
-            phase = .ended(.finished)
-            events.append(.ended(.finished))
+            let wall = surface == .ground && world.slope(x: state.position.x, z: state.position.z) > 1.1
+            let sink = state.velocity.y < -tuning.crashSinkSpeed
+            let tooSlow = state.speed < spec.minSpeed * 0.9
+            if tuning.canSkid, !wall, !sink, !tooSlow {
+                // 軽く触れただけ: すべって, はねて, 飛び続ける.
+                state.position.y = floor + 0.15
+                state.velocity.y = max(1.4, -state.velocity.y * 0.25)
+                let flat = state.velocity.horizontal * 0.985
+                state.velocity = Vec3(flat.x, state.velocity.y, flat.z)
+                state.pitch = max(state.pitch, 0.06)
+                if time - lastTouch > 0.4 { events.append(.touchedGround(surface)) }
+                lastTouch = time
+            } else {
+                state.position.y = floor + 0.12
+                events += fail(wall || sink ? .crashed(surface) : .landed(surface))
+            }
         }
         return events
     }
 
-    private func crossedFinish(from a: Vec3, to b: Vec3) -> Bool {
-        let f = world.data.finish
-        let c = vec(f.p), n = vec(f.f).normalized()
+    private mutating func fail(_ reason: EndReason) -> [Event] {
+        phase = .failed(reason)
+        combo.miss()
+        return [.failed(reason)]
+    }
+
+    /// 今の区間をクリアしたことにして, 結果を作る(区間のタイムボーナスもここで足す).
+    private mutating func finishSection() -> SectionResult {
+        let s = currentSection
+        let got = ringsCollected(inSection: section)
+        let total = ringTotal(inSection: section)
+        let ringsOK = total == 0 || Float(got) >= Float(total) * 0.8
+        let timeOK = sectionTime <= s.targetTime
+        score.timeBonus += max(0, Int(((s.targetTime - sectionTime) * 12).rounded()))
+        let result = SectionResult(index: section, time: sectionTime, rings: got, ringTotal: total,
+                                   gems: collectedThisSection.count, stars: 1 + (ringsOK ? 1 : 0) + (timeOK ? 1 : 0))
+        results.removeAll { $0.index == section }
+        results.append(result)
+        return result
+    }
+
+    /// 区間 i の終わりのゲート.
+    func gate(after i: Int) -> CourseData.Finish? {
+        guard let gates = world.data.gates, i < gates.count else { return nil }
+        return gates[i]
+    }
+
+    enum Crossing { case none, inside, outside }
+
+    /// ゲート(大きな輪)の面を越えたか. ゲートは大きく, 近くを通れば通ったことにする
+    /// (横は半径の 2.8 倍, 上下は 1.9 倍まで). 遠く(80m より先)を越えたのは数えない.
+    static func cross(_ g: CourseData.Finish, from a: Vec3, to b: Vec3) -> Crossing {
+        let c = vec(g.p), n = vec(g.f).normalized()
         let da = (a - c).dot(n), db = (b - c).dot(n)
-        guard da < 0, db >= 0 else { return false }
+        guard da < 0, db >= 0 else { return .none }
         let hit = a + (b - a) * (da / (da - db))
-        // ゴールは大きな輪. 輪の外でも, 近くを通れば(半径の 2.5 倍)ゴールとする.
-        return (hit - c).length < f.r * 2.5
+        let d = hit - c
+        if d.horizontal.length > 80 { return .none }
+        let inside = d.horizontal.length < max(g.r * 2.8, 18) && abs(d.y) < max(g.r * 1.9, 12)
+        return inside ? .inside : .outside
     }
 }

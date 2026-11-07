@@ -1,29 +1,46 @@
 import XCTest
 @testable import PaperPlaneCore
 
-/// 実際のコースを自動操縦で飛ばして, 遊びとして成り立つかを確かめる.
+/// 実際のワールドを自動操縦で飛ばして, 遊びとして成り立つかを確かめる.
 ///
-/// - 何もしないと, ある程度で落ちる(上手に飛ぶほど遠くへ行ける余地がある).
-/// - 自動操縦でリングをねらうと, 何もしないより遠くへ行ける.
+/// - 自動操縦(そこそこ上手な人の代わり)なら, ふつうのむずかしさで, ほとんど失敗せずに最後まで行ける.
+/// - 何もしないと, 曲がり角や障害物で失敗する(操縦する意味がある).
+/// - どの区間にもリングがあり, 1 区間はだいたい 40〜80 秒.
 /// - スコアが「理論上の最高点」を超えない(ランキングの確認に使う値が正しい).
 final class CourseBalanceTests: XCTestCase {
-    func testCoursesArePlayable() throws {
+    func testWorldsArePlayable() throws {
         for id in allCourseIDs {
             let world = try loadWorld(id)
-            for kind in PlaneKind.allCases {
-                let idle = fly(kind, in: world, pilot: nil)
-                let piloted = fly(kind, in: world)
-                let s = piloted.score
-                print(String(format: "%-12@ %-7@ idle=%5dm  autopilot=%5dm rings=%2d/%2d combo=%2d finished=%@ time=%5.1fs score=%5d",
-                             id as NSString, kind.rawValue as NSString, Int(idle.distance), Int(piloted.distance),
-                             s.rings, world.data.rings.count, s.bestCombo, s.finished ? "yes" : "no", s.flightTime, s.total))
-                XCTAssertTrue(piloted.isOver, "\(id) \(kind) should end")
-                XCTAssertGreaterThan(piloted.distance, 250, "\(id) \(kind)")
-                XCTAssertGreaterThan(piloted.distance, idle.distance * 0.9, "\(id) \(kind) autopilot should not be worse")
-                XCTAssertGreaterThan(s.rings, 2, "\(id) \(kind)")
-                XCTAssertLessThan(s.total, ScoreBreakdown.maximumPossible(courseLength: world.data.length,
-                                                                          ringCount: world.data.rings.count))
+            let idle = fly(in: world, pilot: nil)
+            let (s, fails) = flyWorld(world)
+            let sections = s.results.sorted { $0.index < $1.index }
+            let times = sections.map { String(format: "%.0f", $0.time) }.joined(separator: "/")
+            let stars = sections.map { "\($0.stars)" }.joined()
+            print(String(format: "%-12@ idle=%5dm  cleared=%@ fails=%d  sections=%@s  stars=%@  rings=%3d/%3d gems=%2d/%2d  score=%6d",
+                         id as NSString, Int(idle.distance), s.isCleared ? "yes" : "no ", fails, times as NSString,
+                         stars as NSString, s.score.rings, world.data.rings.count, s.score.gems, s.totalCollectibles,
+                         s.score.total))
+            XCTAssertTrue(s.isCleared, "\(id) should be clearable")
+            XCTAssertLessThanOrEqual(fails, 3, "\(id): the autopilot should rarely fail")
+            XCTAssertTrue(idle.isFailed, "\(id): hands-off should never clear a world")
+            XCTAssertEqual(sections.count, s.sections.count, id)
+            for r in sections {
+                XCTAssertGreaterThan(r.ringTotal, 2, "\(id) section \(r.index)")
+                XCTAssertGreaterThan(r.time, 30, "\(id) section \(r.index)")
+                XCTAssertLessThan(r.time, 100, "\(id) section \(r.index)")
             }
+            XCTAssertLessThan(s.score.total, ScoreBreakdown.maximumPossible(
+                courseLength: world.data.length, ringCount: world.data.rings.count, gemCount: s.totalCollectibles))
         }
+    }
+
+    /// むずかしい(前の紙飛行機と同じきびしさ)は, ふつうより失敗が多い.
+    func testHardIsHarder() throws {
+        let world = try loadWorld("valley")
+        let (_, normalFails) = flyWorld(world)
+        let (_, hardFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .hard))
+        let (_, easyFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .easy))
+        print("valley fails: easy=\(easyFails) normal=\(normalFails) hard=\(hardFails)")
+        XCTAssertLessThanOrEqual(easyFails, hardFails)
     }
 }

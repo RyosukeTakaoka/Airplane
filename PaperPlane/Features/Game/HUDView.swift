@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// 飛んでいる間の数字: 飛距離(左上), リング(右上), 速さと高さ(左下), タイム(右下).
+/// 飛んでいる間の数字:
+/// 左上 = 区間(何番目・名前・どこまで進んだか), 右上 = リングと宝石,
+/// 左下 = 速さと高さ, 右下 = タイムと点. 横風のときは上に風の矢印.
 struct HUDView: View {
     let hud: FlightController.HUD
     let course: CourseInfo
@@ -8,17 +10,26 @@ struct HUDView: View {
     var body: some View {
         VStack {
             HStack(alignment: .top) {
-                NumberPanel(label: "飛距離", value: String(format: "%.1fm", hud.distance))
+                SectionPanel(hud: hud)
                 Spacer()
-                RingCounter(rings: hud.rings, total: hud.ringTotal, combo: hud.combo)
-                    .padding(.trailing, 88)
+                VStack(alignment: .trailing, spacing: 8) {
+                    RingCounter(rings: hud.rings, total: hud.ringTotal, combo: hud.combo)
+                    if hud.gemTotal > 0 {
+                        GemCounter(gems: hud.gems, total: hud.gemTotal)
+                    }
+                }
+                .padding(.trailing, 88)
+            }
+            if let w = hud.wind {
+                WindArrow(strength: w).padding(.top, 6)
             }
             Spacer()
             HStack(alignment: .bottom) {
-                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft)
+                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft,
+                           lowFlying: hud.lowFlying)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
-                    ProgressStrip(progress: min(hud.distance / course.length, 1))
+                    NumberPanel(label: "点", value: "\(hud.score)")
                     NumberPanel(label: "タイム", value: Self.time(hud.time))
                 }
             }
@@ -32,7 +43,44 @@ struct HUDView: View {
     }
 }
 
-/// 参考画像のような「タブつきの数字のパネル」.
+/// 区間: 「2/3 倒れた木のトンネル」と, 3 つに分かれた進みぐあいの帯.
+struct SectionPanel: View {
+    let hud: FlightController.HUD
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("\(hud.section + 1)/\(hud.sectionCount)")
+                    .font(Theme.font(18))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .background(Capsule().fill(Theme.ink))
+                Text(hud.sectionTitle).font(Theme.font(17)).lineLimit(1)
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<hud.sectionCount, id: \.self) { i in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.paperShade)
+                        GeometryReader { geo in
+                            let p: CGFloat = i < hud.section ? 1 : i == hud.section ? CGFloat(hud.sectionProgress) : 0
+                            Capsule().fill(i < hud.section ? Theme.leaf : Theme.sky).frame(width: geo.size.width * p)
+                        }
+                    }
+                    .frame(width: 74, height: 12)
+                    .overlay(Capsule().stroke(Theme.ink, lineWidth: 1.5))
+                }
+                Image(systemName: "sparkles").font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.coral)
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.paper.opacity(0.96)))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.ink, lineWidth: 2.5))
+    }
+}
+
+/// タブつきの数字のパネル.
 struct NumberPanel: View {
     let label: String
     let value: String
@@ -43,12 +91,12 @@ struct NumberPanel: View {
                 .offset(x: -6, y: -6)
                 .zIndex(1)
             Text(value)
-                .font(Theme.font(40))
+                .font(Theme.font(32))
                 .monospacedDigit()
                 .foregroundStyle(Color(red: 0.62, green: 0.50, blue: 0.30))
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
-                .frame(minWidth: 200, alignment: .trailing)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
+                .frame(minWidth: 170, alignment: .trailing)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.paper))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.ink, lineWidth: 3))
         }
@@ -63,15 +111,15 @@ struct RingCounter: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "circle.circle.fill")
-                .font(.system(size: 30, weight: .bold))
+                .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Theme.gold)
             Text("\(rings)")
-                .font(Theme.font(34))
+                .font(Theme.font(30))
                 .monospacedDigit()
-            Text("/ \(total)").font(Theme.font(18, .bold)).opacity(0.6)
+            Text("/ \(total)").font(Theme.font(16, .bold)).opacity(0.6)
             if combo >= 2 {
                 Text("×\(combo)")
-                    .font(Theme.font(22))
+                    .font(Theme.font(20))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .background(Capsule().fill(Theme.coral))
@@ -79,9 +127,48 @@ struct RingCounter: View {
         }
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .background(Capsule().fill(Theme.paper))
         .overlay(Capsule().stroke(Theme.ink, lineWidth: 3))
+    }
+}
+
+struct GemCounter: View {
+    let gems: Int
+    let total: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "diamond.fill")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(Theme.sky)
+            Text("\(gems)").font(Theme.font(24)).monospacedDigit()
+            Text("/ \(total)").font(Theme.font(14, .bold)).opacity(0.6)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Theme.paper))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2.5))
+    }
+}
+
+/// 横風の矢印(風の向きと強さ).
+struct WindArrow: View {
+    let strength: Float
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wind").font(.system(size: 20, weight: .bold))
+            Image(systemName: strength >= 0 ? "arrow.right" : "arrow.left")
+                .font(.system(size: 22 + CGFloat(abs(strength)) * 10, weight: .black))
+            Text("横風").font(Theme.font(16))
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Theme.sky.opacity(0.9)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
     }
 }
 
@@ -91,6 +178,7 @@ struct SpeedGauge: View {
     let altitude: Float
     let stalled: Bool
     let updraft: Bool
+    var lowFlying = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -107,7 +195,9 @@ struct SpeedGauge: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("高さ").font(Theme.font(12, .bold)).opacity(0.6)
                 Text(String(format: "%.0fm", max(altitude, 0))).font(Theme.font(24)).monospacedDigit()
-                if updraft {
+                if lowFlying {
+                    Label("すれすれ!", systemImage: "sparkles").font(Theme.font(12, .bold)).foregroundStyle(Theme.coral)
+                } else if updraft {
                     Label("上昇中", systemImage: "arrow.up").font(Theme.font(12, .bold)).foregroundStyle(Theme.leaf)
                 }
             }
@@ -116,24 +206,5 @@ struct SpeedGauge: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 16).fill(Theme.paper.opacity(0.95)))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.ink, lineWidth: 2.5))
-    }
-}
-
-/// コースのどこまで来たか.
-struct ProgressStrip: View {
-    let progress: Float
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule().fill(Theme.paper)
-            Capsule().fill(Theme.leaf).frame(width: 220 * CGFloat(progress))
-            Image(systemName: "paperplane.fill")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.ink)
-                .offset(x: max(0, 220 * CGFloat(progress) - 16))
-            HStack { Spacer(); Image(systemName: "flag.checkered").font(.system(size: 13)).padding(.trailing, 6) }
-        }
-        .frame(width: 220, height: 20)
-        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
     }
 }

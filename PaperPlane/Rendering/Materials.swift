@@ -114,6 +114,75 @@ enum Materials {
         return m
     }
 
+    /// じゅうたん: 毛足のある布. つやは無く, 裏も見える.
+    static func carpet(_ texture: TextureResource) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: .white, texture: .init(texture))
+        m.roughness = .init(floatLiteral: 0.92)
+        m.specular = .init(floatLiteral: 0.3)
+        m.sheen = .init(tint: UIColor(white: 0.35, alpha: 1))
+        m.faceCulling = .none
+        return m
+    }
+
+    /// 虹色の輪(はるの川). 輪にそって色が変わる画像を貼り, ほんのり光る.
+    static func rainbowRing(_ texture: TextureResource, glow: Float) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: .white, texture: .init(texture))
+        m.metallic = .init(floatLiteral: 0.3)
+        m.roughness = .init(floatLiteral: 0.35)
+        m.emissiveColor = .init(color: .white, texture: .init(texture))
+        m.emissiveIntensity = glow * 0.8
+        return m
+    }
+
+    /// 六角形・ひし形のゲート: 白く光る枠(参考画像の, 光の枠のような). 次にねらうものは明るく.
+    static func lightGate(highlight: Bool) -> UnlitMaterial {
+        var m = UnlitMaterial()
+        m.color = .init(tint: highlight ? UIColor(red: 1.0, green: 0.98, blue: 0.82, alpha: 1)
+                                        : UIColor(red: 0.92, green: 0.90, blue: 0.84, alpha: 1))
+        return m
+    }
+
+    /// チェックポイントのゲート(緑の光)と, ワープの輪(紫の光).
+    static func checkpointGate(glow: Float, warp: Bool) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        let c = warp ? UIColor(red: 0.85, green: 0.62, blue: 1.0, alpha: 1) : UIColor(red: 0.40, green: 1.0, blue: 0.80, alpha: 1)
+        m.baseColor = .init(tint: c)
+        m.metallic = .init(floatLiteral: 0.4)
+        m.roughness = .init(floatLiteral: 0.3)
+        m.emissiveColor = .init(color: c)
+        m.emissiveIntensity = glow
+        return m
+    }
+
+    /// 宝石: すきとおった色で, 自分でも光る.
+    static func gem(color: UIColor) -> PhysicallyBasedMaterial {
+        var m = PhysicallyBasedMaterial()
+        m.baseColor = .init(tint: color)
+        m.metallic = .init(floatLiteral: 0.2)
+        m.roughness = .init(floatLiteral: 0.08)
+        m.specular = .init(floatLiteral: 1.0)
+        m.clearcoat = .init(floatLiteral: 1.0)
+        m.emissiveColor = .init(color: color)
+        m.emissiveIntensity = 0.9
+        return m
+    }
+
+    /// 灯り(紙の袋の中で火がともる). 光を受けず, そのまま明るい.
+    static func lantern() -> UnlitMaterial {
+        var m = UnlitMaterial()
+        m.color = .init(tint: UIColor(red: 1.0, green: 0.72, blue: 0.36, alpha: 1))
+        return m
+    }
+
+    /// 光る小物(地面の灯籠など): 色見本の画像をそのまま明るく.
+    static func propsGlow(_ atlas: TextureResource) -> UnlitMaterial {
+        var m = UnlitMaterial()
+        m.color = .init(tint: .white, texture: .init(atlas))
+        return m
+    }
+
     /// 光を受けない, 半透明の板(風の筋・飛行機雲・影).
     static func overlay(_ texture: TextureResource?, color: UIColor, opacity: Float) -> UnlitMaterial {
         var m = UnlitMaterial()

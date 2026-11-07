@@ -57,14 +57,21 @@ Blender を Python のモジュールとして使います(Blender の画面は�
 python3.13 -m venv .venv && . .venv/bin/activate
 pip install bpy==5.2.3                      # Blender 5.2 (Python 3.13 用)
 
-python Tools/blender/build_planes.py --render   # 紙飛行機 3 機(USDZ)+ 確認画像
+python Tools/blender/build_carpet.py --render  # じゅうたん(3 色)・ゲート・宝石・灯り(USDZ)+ 確認画像
 python Tools/blender/build_sky.py               # 空・雲・エフェクトの画像
-python Tools/blender/build_courses.py           # 小物の USDZ・地面の画像・高さマップ・コースの JSON
+python Tools/blender/build_courses.py           # 小物の USDZ・地面の画像・高さマップ・ワールドの JSON(11 個で約 7 分)
+python Tools/blender/build_courses.py --json-only   # 配置(輪・障害物・宝石)だけ作り直す(数秒)
 python Tools/blender/preview_course.py --all    # 静止飛行シーンの確認画像(docs/images/courses)
-python Tools/blender/render_assets.py           # コースと機体の絵(アセットカタログ)
+python Tools/blender/render_assets.py           # ワールドとじゅうたんの絵(アセットカタログ)
 python Tools/blender/render_icon.py             # アプリのアイコン
+python3 Tools/stage/build_soarin.py             # ソアリンの映像のステージの輪と区間(docs/SOARIN.md)
 ```
 
-コースの雰囲気(空の色・太陽・霧・地面の色・木の種類)は `Tools/blender/course_defs.py`,
-地形の形は `Tools/blender/terrain.py` で変えられます. 作り直したら `swift test` で
-コースの釣り合いが崩れていないか確かめてください.
+ワールドの雰囲気(空の色・太陽・霧・地面の色・木の種類)と仕掛け(区間の名前・輪の形・障害物・宝石・横風)は
+`Tools/blender/course_defs.py`, 地形の形は `Tools/blender/terrain.py`, 輪・障害物・宝石の並べ方は
+`Tools/blender/layout.py` で変えられます. 作り直したら `swift test` で, 自動操縦で全ワールドを
+最後まで飛べるか(`CourseBalanceTests`)を確かめてください.
+
+## 5. ソアリンの映像
+
+`PaperPlane/Resources/Video/Soarin.mp4` に置きます(Git には入れない). くわしくは [`SOARIN.md`](SOARIN.md).

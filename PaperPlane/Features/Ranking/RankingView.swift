@@ -41,7 +41,7 @@ struct RankingView: View {
 
     private var coursePicker: some View {
         HStack(spacing: 8) {
-            ForEach(model.courses) { course in
+            ForEach(model.courses.filter { !$0.isVideo }) { course in
                 Button {
                     courseID = course.id
                 } label: {

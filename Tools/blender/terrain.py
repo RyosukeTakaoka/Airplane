@@ -68,21 +68,41 @@ class Terrain:
     def path_x(self, z: np.ndarray) -> np.ndarray:
         """飛ぶ道(川)の中心の x. ゆるい S 字に曲がる."""
         p = self.phase
-        amp = 40.0 if self.c.kind != "clouds" else 55.0
+        amp = 40.0 if self.c.kind != "clouds" else 44.0
         x = (amp * np.sin(z / 820.0 * 2 * math.pi + p[0])
              + 16.0 * np.sin(z / 390.0 * 2 * math.pi + p[1]))
         # スタート地点では 0 になるように引く.
         x0 = amp * math.sin(p[0]) + 16.0 * math.sin(p[1])
         return x - x0
 
+    # 川の形(川のあるコースごと): 川の半分の幅, 崖の高さ(基本, ゆれ), 崖の幅(基本, ゆれ), けわしさ, 台地の丘の高さ.
+    RIVER_STYLE = {
+        "river": dict(w=(8.5, 4.0), rim=(13.0, 9.0), wall=(10.0, 8.0), deep=False, hills=14.0),
+        "valley": dict(w=(8.5, 4.0), rim=(70.0, 55.0), wall=(70.0, 40.0), deep=True, hills=50.0),
+        "jungle": dict(w=(12.0, 4.0), rim=(13.0, 7.0), wall=(12.0, 8.0), deep=False, hills=16.0),
+        "savanna": dict(w=(11.0, 5.0), rim=(4.5, 3.0), wall=(22.0, 12.0), deep=False, hills=8.0),
+        "icecanyon": dict(w=(11.0, 3.0), rim=(28.0, 12.0), wall=(20.0, 10.0), deep=True, hills=18.0),
+    }
+    # 下流へ下がる割合(1 m 進むと何 m 下がるか).
+    SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026}
+
     def base_level(self, z: np.ndarray) -> np.ndarray:
         """川の水面の高さ(下流ほど低い). 海と湖では 0 のまま."""
         z = np.asarray(z, float)
-        if self.c.kind == "river":
-            return 0.028 * np.minimum(z, 0) + 0.0
-        if self.c.kind == "valley":
-            return 0.034 * np.minimum(z, 0)
+        if self.c.kind in self.SLOPE:
+            return self.SLOPE[self.c.kind] * np.minimum(z, 0)
         return np.zeros_like(z)
+
+    def has_water(self) -> bool:
+        return self.c.kind not in ("clouds", "forest", "hills", "meadow")
+
+    def ref_level(self, z) -> np.ndarray:
+        """飛ぶ高さの基準: 水のあるコースは水面, 無いコースは道の上の地面."""
+        z = np.asarray(z, float)
+        if self.has_water() or self.c.kind == "clouds":
+            return self.base_level(z)
+        h, _ = self.height(self.path_x(z), z)
+        return h
 
     def noise(self, which: np.ndarray, x, z, scale: float) -> np.ndarray:
         return common.sample_wrap(which, np.asarray(x) / scale, np.asarray(z) / scale)
@@ -96,10 +116,14 @@ class Terrain:
         x = np.asarray(x, float)
         z = np.asarray(z, float)
         kind = self.c.kind
-        if kind == "river":
-            return self._river(x, z, deep=False)
-        if kind == "valley":
-            return self._river(x, z, deep=True)
+        if kind in self.RIVER_STYLE:
+            return self._river(x, z, self.RIVER_STYLE[kind])
+        if kind == "forest":
+            return self._forest(x, z)
+        if kind == "hills":
+            return self._hills(x, z)
+        if kind == "meadow":
+            return self._meadow(x, z)
         if kind == "coast":
             return self._coast(x, z)
         if kind == "lake":
@@ -114,22 +138,19 @@ class Terrain:
         rise = np.clip((a - 520.0) / 700.0, 0, 1) ** 1.4
         return rise * (lo + (hi - lo) * ridge) * 1.6
 
-    def _river(self, x, z, deep: bool):
+    def _river(self, x, z, style: dict):
+        deep = style["deep"]
         d = x - self.path_x(z)
         a = np.abs(d)
         side = np.sign(d)
         level = self.base_level(z)
         n1 = self.noise(self.n_mid, z * 0 + 7.0, z, 300.0)
-        w_r = 8.5 + 4.0 * n1                                    # 川の半分の幅
+        w_r = style["w"][0] + style["w"][1] * n1                # 川の半分の幅
         bank = 4.0 + 3.0 * self.noise(self.n_fine, x, z, 120.0)
         wall_wiggle = (self.noise(self.n_mid, side * 50 + 3, z, 90.0) - 0.5) * 10.0
         wall_start = w_r + bank + 2.0 + wall_wiggle
-        if deep:
-            rim = 70.0 + 55.0 * self.noise(self.n_big, x, z, 500.0)
-            wall_w = 70.0 + 40.0 * self.noise(self.n_mid, x, z, 260.0)
-        else:
-            rim = 13.0 + 9.0 * self.noise(self.n_big, x, z, 380.0)
-            wall_w = 10.0 + 8.0 * self.noise(self.n_mid, x, z, 140.0)
+        rim = style["rim"][0] + style["rim"][1] * self.noise(self.n_big, x, z, 500.0 if deep else 380.0)
+        wall_w = style["wall"][0] + style["wall"][1] * self.noise(self.n_mid, x, z, 260.0 if deep else 140.0)
 
         bed = -2.4 * (1 - np.clip(a / w_r, 0, 1) ** 2) - 0.25
         bank_h = 0.15 + np.clip((a - w_r) / bank, 0, 1) * 0.9
@@ -145,12 +166,49 @@ class Terrain:
             steps = s + 0.025 * np.sin(s * math.pi * 6)
             wall = 1.0 + (rim - 1.0) * np.clip(steps, 0, 1)
         plateau_start = wall_start + wall_w
-        hills = (self.noise(self.n_big, x, z, 520.0) - 0.4) * (14.0 if not deep else 50.0)
+        hills = (self.noise(self.n_big, x, z, 520.0) - 0.4) * style["hills"]
         hills *= np.clip((a - plateau_start) / 90.0, 0, 1)
         prof = np.where(a < w_r, bed, np.where(a < wall_start, bank_h, wall + hills))
         h = level + prof + self._edge_mountains(x, z, self.c.backdrop["height"])
         water = level + 0.0
         return h, water
+
+    def _path_wave(self, z, amp: float) -> np.ndarray:
+        """道の高さのゆるい上り下り(水の無いコース)."""
+        p = self.phase
+        return amp * (np.sin(np.asarray(z) / 610.0 * 2 * math.pi + p[2]) * 0.65
+                      + np.sin(np.asarray(z) / 230.0 * 2 * math.pi + p[3]) * 0.35)
+
+    def _forest(self, x, z):
+        """夜の森: 谷の底に土の道. 両がわはゆるい丘で, 森になる."""
+        a = np.abs(x - self.path_x(z))
+        floor = self._path_wave(z, 4.0)
+        bumps = (self.noise(self.n_mid, x, z, 60.0) - 0.5) * 1.6
+        rise = common.smoothstep(9.0, 110.0, a)
+        hills = 6.0 + 22.0 * self.noise(self.n_big, x, z, 300.0)
+        h = floor + rise * hills + bumps * common.smoothstep(6.0, 20.0, a)
+        h = h + self._edge_mountains(x, z, self.c.backdrop["height"])
+        return h, np.full_like(h, -1000.0)
+
+    def _hills(self, x, z):
+        """雪の丘: どこまでも続く, なだらかな雪の丘. 道は丘の間の低いところ."""
+        a = np.abs(x - self.path_x(z))
+        floor = self._path_wave(z, 6.0)
+        big = (self.noise(self.n_big, x, z, 260.0) - 0.45) * 26.0
+        mid = (self.noise(self.n_mid, x, z, 90.0) - 0.5) * 7.0
+        corridor = 0.25 + 0.75 * common.smoothstep(10.0, 90.0, a)
+        h = floor + np.maximum(big + mid, -3.0) * corridor + 2.0 * common.smoothstep(20.0, 140.0, a)
+        h = h + self._edge_mountains(x, z, self.c.backdrop["height"])
+        return h, np.full_like(h, -1000.0)
+
+    def _meadow(self, x, z):
+        """浮き石の草原: ゆるやかに波うつ緑の草原."""
+        a = np.abs(x - self.path_x(z))
+        floor = self._path_wave(z, 5.0)
+        rolls = (self.noise(self.n_big, x, z, 340.0) - 0.4) * 18.0 + (self.noise(self.n_mid, x, z, 110.0) - 0.5) * 6.0
+        h = floor + rolls * (0.3 + 0.7 * common.smoothstep(14.0, 120.0, a))
+        h = h + self._edge_mountains(x, z, self.c.backdrop["height"])
+        return h, np.full_like(h, -1000.0)
 
     def _coast(self, x, z):
         xc = self.path_x(z) - 35.0                              # 海岸線(陸は -x 側)
@@ -280,6 +338,14 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
 
     out = grass * (1 - rock_t) + rock * rock_t
     out = out * (1 - sand_t) + sand * sand_t
+
+    # 土の道(水の無いコース): 道の中心に沿って, ふちがまだらな細い道.
+    if "path" in pal:
+        a = np.abs(X - terrain.path_x(Z))
+        edge = 5.5 + (n_mid - 0.5) * 3.0
+        path_t = common.smoothstep(edge + 1.8, edge - 0.8, a)[..., None]
+        path_col = col("path") * (0.88 + n_fine[..., None] * 0.2)
+        out = out * (1 - path_t) + path_col * path_t
 
     # 雪: 高いところ(谷のコース).
     if "snow" in pal:

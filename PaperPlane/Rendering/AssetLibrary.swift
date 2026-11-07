@@ -81,6 +81,13 @@ final class AssetLibrary {
         return sorted
     }
 
+    /// USDZ の中のメッシュを, 名前ごとに取り出す(じゅうたんの帯など).
+    func namedMeshes(_ file: String) throws -> [(String, PropMesh)] {
+        let parts = try extractMeshes(file)
+        guard !parts.isEmpty else { throw AssetError.missing(file) }
+        return parts
+    }
+
     /// USDZ の中のメッシュを全部まとめて 1 つの頂点データにする(リングなど).
     func mergedMesh(_ file: String) throws -> MeshData {
         var out = PropMesh(positions: [], normals: [], uvs: [], indices: [])

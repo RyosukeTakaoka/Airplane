@@ -14,3 +14,7 @@ __pycache__/
 .venv/
 
 .DS_Store
+
+# ソアリンの映像(大きいので Git に入れない. docs/SOARIN.md の手順でこのフォルダに置く)
+PaperPlane/Resources/Video/*.mp4
+PaperPlane/Resources/Video/*.mov

@@ -1,4 +1,7 @@
-"""5 つのコース(田園・海辺・山の谷・夕焼け・雲の上)の設定表(空の色・太陽・霧・地形・小物).
+"""11 のワールドの設定表(空の色・太陽・霧・地形・小物・仕掛け).
+
+旅の順番は Core/Game/Campaign.swift の `stageIDs`. 各ワールドは 3 つの区間に分かれ,
+「景色に慣れる → 主役の仕掛け → 組み合わせの山場」の順にむずかしくなる.
 
 色はすべて sRGB(画像編集ソフトで見る普通の色)の 0〜1 で書く.
 
@@ -21,6 +24,7 @@ class SkyPalette:
     cloud_shadow: tuple = (0.70, 0.77, 0.88)
     below: tuple | None = None  # 地平線より下(雲海コースでは雲の色)
     cloud_cover: float = 0.55   # 大きいほど雲が少ない(しきい値)
+    night: bool = False         # 夜空(星と月)
 
 
 @dataclass
@@ -38,11 +42,14 @@ class CourseDef:
     fog_color: tuple
     fog_start: float
     fog_end: float
-    length: float = 2000.0
+    length: float = 3300.0
     seed: int = 1
     palette: dict = field(default_factory=dict)  # 地面の色
     props: list = field(default_factory=list)    # (モデル名, 密度)
     backdrop: dict = field(default_factory=dict)  # 遠景の山の色と高さ
+    # 仕掛け. 区間ごとの (名前, 案内), 輪の形, 集めるもの, 障害物, 横風 など(build_courses.py が読む).
+    sections: list = field(default_factory=list)
+    features: dict = field(default_factory=dict)
 
 
 COURSES: list[CourseDef] = [
@@ -64,6 +71,9 @@ COURSES: list[CourseDef] = [
         ),
         props=[("TreeSakura", 1.0), ("TreeRound", 0.7), ("Bush", 0.9), ("RockA", 0.25)],
         backdrop=dict(color_low=(0.62, 0.74, 0.80), color_high=(0.42, 0.58, 0.68), height=(60, 150), snow=False),
+        sections=[("桜のトンネル", "指でなぞって, 輪をくぐろう"), ("虹の輪の川", "真ん中を通ると パーフェクト!"),
+                  ("花びらの谷", "青い輪は ブースト!")],
+        features=dict(shape="rainbow", gems=12, gem_kind="gem", easy=True),
     ),
     CourseDef(
         id="coast",
@@ -83,6 +93,9 @@ COURSES: list[CourseDef] = [
         ),
         props=[("TreePalm", 1.0), ("Bush", 0.8), ("RockA", 0.6), ("RockB", 0.6)],
         backdrop=dict(color_low=(0.66, 0.80, 0.88), color_high=(0.50, 0.66, 0.78), height=(40, 110), snow=False),
+        sections=[("白い砂浜", "岩の柱にぶつからないように"), ("岩の柱の道", "左右に大きく よけよう"),
+                  ("崖の上昇気流", "崖ぞいの風で 高く上がれる")],
+        features=dict(zigzag=11.0, gems=14, gem_kind="gem"),
     ),
     CourseDef(
         id="valley",
@@ -104,6 +117,9 @@ COURSES: list[CourseDef] = [
         ),
         props=[("TreePine", 1.0), ("RockA", 0.6), ("RockB", 0.5)],
         backdrop=dict(color_low=(0.60, 0.68, 0.80), color_high=(0.42, 0.50, 0.66), height=(180, 420), snow=True),
+        sections=[("雪どけの川", "谷にそって 曲がろう"), ("横風の谷", "風に流される! 風上へ向けて"),
+                  ("けわしい谷底", "急なカーブと横風")],
+        features=dict(winds=[(1, 0.15, 0.85, 3.0), (2, 0.1, 0.45, -3.2), (2, 0.6, 0.95, 3.4)], gems=14, gem_kind="gem"),
     ),
     CourseDef(
         id="sunset",
@@ -125,6 +141,9 @@ COURSES: list[CourseDef] = [
         ),
         props=[("TreeAcacia", 1.0), ("Bush", 0.6), ("RockA", 0.3)],
         backdrop=dict(color_low=(0.86, 0.56, 0.50), color_high=(0.56, 0.38, 0.48), height=(50, 130), snow=False),
+        sections=[("金色の丘", "大きな輪で 速く飛ぼう"), ("夕日の湖", "ブーストを続けて 最高速へ"),
+                  ("草原の風", "速いまま カーブを曲がれるかな")],
+        features=dict(radius=3.6, boost_every=3, gems=12, gem_kind="gem", easy=True),
     ),
     CourseDef(
         id="clouds",
@@ -142,6 +161,150 @@ COURSES: list[CourseDef] = [
         ),
         props=[("CloudTower", 1.0)],
         backdrop=dict(color_low=(0.88, 0.92, 1.0), color_high=(0.96, 0.97, 1.0), height=(80, 220), snow=False),
+        sections=[("雲海の入口", "雲の塔に ぶつからないように"), ("動く輪の空", "動く輪を ねらおう"),
+                  ("最後の空", "今までの全部! この先は 世界の空へ")],
+        features=dict(moving=(1,), winds=[(2, 0.2, 0.6, 2.8)], gems=16, gem_kind="gem"),
+    ),
+]
+
+COURSES += [
+    CourseDef(
+        id="jungle",
+        title="熱帯の川",
+        subtitle="白い岩と 透きとおった水",
+        kind="jungle",
+        sky=SkyPalette(zenith=(0.22, 0.52, 0.88), horizon=(0.80, 0.92, 0.96), cloud_cover=0.52,
+                       cloud_shadow=(0.66, 0.76, 0.84)),
+        sun_azimuth=120.0, sun_elevation=55.0,
+        sun_color=(1.0, 0.97, 0.88), sun_intensity=9200, ambient_intensity=1.05,
+        fog_color=(0.74, 0.88, 0.90), fog_start=80, fog_end=820,
+        seed=79,
+        palette=dict(
+            grass_a=(0.22, 0.52, 0.22), grass_b=(0.34, 0.62, 0.24), grass_dry=(0.52, 0.64, 0.30),
+            rock=(0.88, 0.84, 0.74), rock_dark=(0.70, 0.66, 0.58), sand=(0.92, 0.88, 0.74),
+            bed_shallow=(0.30, 0.86, 0.78), bed_deep=(0.06, 0.52, 0.56),
+            flowers=[(1.0, 0.45, 0.55), (1.0, 0.85, 0.35)],
+        ),
+        props=[("TreeJungle", 1.0), ("TreePalm", 0.8), ("Bush", 1.0), ("RockLime", 0.9)],
+        backdrop=dict(color_low=(0.48, 0.66, 0.56), color_high=(0.36, 0.54, 0.50), height=(70, 170), snow=False),
+        sections=[("岩の門", "白い岩の谷へ"), ("倒れた木のトンネル", "木の上? 下? 上下によけよう"),
+                  ("滝つぼの森", "倒れた木と 高さの変わる輪")],
+        features=dict(logs=(1, 2), gems=14, gem_kind="gem", shape="gold"),
+    ),
+    CourseDef(
+        id="nightforest",
+        title="夜の森と灯り",
+        subtitle="月あかりの森を ほたると飛ぶ",
+        kind="forest",
+        sky=SkyPalette(zenith=(0.025, 0.04, 0.12), horizon=(0.12, 0.17, 0.32), glow=(0.55, 0.62, 0.85),
+                       cloud_lit=(0.32, 0.38, 0.55), cloud_shadow=(0.12, 0.15, 0.27), cloud_cover=0.70, night=True),
+        sun_azimuth=8.0, sun_elevation=24.0,
+        sun_color=(0.72, 0.80, 1.0), sun_intensity=3200, ambient_intensity=0.62,
+        fog_color=(0.10, 0.14, 0.27), fog_start=60, fog_end=650,
+        seed=83,
+        palette=dict(
+            grass_a=(0.22, 0.42, 0.26), grass_b=(0.30, 0.50, 0.28), grass_dry=(0.34, 0.44, 0.30),
+            rock=(0.56, 0.54, 0.70), rock_dark=(0.38, 0.36, 0.52), sand=(0.50, 0.46, 0.40),
+            bed_shallow=(0.2, 0.3, 0.4), bed_deep=(0.1, 0.15, 0.25), path=(0.42, 0.36, 0.30),
+            flowers=[(0.95, 0.70, 0.88), (0.80, 0.86, 1.0)],
+        ),
+        props=[("TreeFlower", 1.0), ("TreePine", 0.9), ("RockPurple", 0.6), ("Bush", 0.8), ("LanternGround", 0.8)],
+        backdrop=dict(color_low=(0.14, 0.20, 0.30), color_high=(0.10, 0.14, 0.24), height=(60, 160), snow=False),
+        sections=[("灯りの小道", "空に浮かぶ灯りを 集めよう"), ("光の柱", "緑の光の柱で 高く上がろう"),
+                  ("月の丘", "上昇気流で 輪から輪へ")],
+        features=dict(updraft_focus=True, gems=20, gem_kind="lantern", ambient="fireflies", shape="gold"),
+    ),
+    CourseDef(
+        id="savanna",
+        title="サバンナの川",
+        subtitle="金色の草原を 六角形のゲートが続く",
+        kind="savanna",
+        sky=SkyPalette(zenith=(0.12, 0.38, 0.86), horizon=(0.72, 0.86, 0.98), cloud_cover=0.58),
+        sun_azimuth=-150.0, sun_elevation=46.0,
+        sun_color=(1.0, 0.96, 0.86), sun_intensity=9800, ambient_intensity=1.05,
+        fog_color=(0.80, 0.86, 0.94), fog_start=110, fog_end=950,
+        seed=97,
+        palette=dict(
+            grass_a=(0.84, 0.66, 0.28), grass_b=(0.92, 0.76, 0.36), grass_dry=(0.74, 0.56, 0.26),
+            rock=(0.62, 0.48, 0.36), rock_dark=(0.46, 0.34, 0.26), sand=(0.80, 0.62, 0.42),
+            bed_shallow=(0.42, 0.74, 0.86), bed_deep=(0.14, 0.40, 0.62),
+            flowers=[(1.0, 0.92, 0.60)],
+        ),
+        props=[("TreeAcacia", 1.0), ("GrassTuft", 1.0), ("RockSavanna", 0.5), ("Bush", 0.4)],
+        backdrop=dict(color_low=(0.62, 0.66, 0.74), color_high=(0.48, 0.52, 0.64), height=(40, 110), snow=False),
+        sections=[("アカシアの川", "六角形のゲートを 続けてくぐろう"), ("ふたまたの川", "道が 2 つに! 好きな方へ"),
+                  ("ゲートの列", "続けてくぐると れんぞくの点")],
+        features=dict(shape="hex", branches=(1, 2), gems=14, gem_kind="gem"),
+    ),
+    CourseDef(
+        id="snowhills",
+        title="雪の丘",
+        subtitle="なだらかな雪の丘を すれすれに",
+        kind="hills",
+        sky=SkyPalette(zenith=(0.0, 0.62, 0.92), horizon=(0.66, 0.92, 1.0), glow=(1.0, 0.96, 0.86), cloud_cover=0.66),
+        sun_azimuth=38.0, sun_elevation=30.0,
+        sun_color=(1.0, 0.96, 0.90), sun_intensity=9400, ambient_intensity=1.3,
+        fog_color=(0.70, 0.88, 1.0), fog_start=100, fog_end=900,
+        seed=103,
+        palette=dict(
+            grass_a=(0.82, 0.92, 1.0), grass_b=(0.66, 0.82, 1.0), grass_dry=(0.56, 0.74, 0.98),
+            rock=(0.56, 0.70, 0.95), rock_dark=(0.38, 0.52, 0.86), sand=(0.86, 0.94, 1.0),
+            bed_shallow=(0.6, 0.8, 1.0), bed_deep=(0.4, 0.6, 0.9), path=(0.72, 0.84, 0.98),
+            flowers=[],
+        ),
+        props=[("TreePineSnow", 1.0), ("IceBlock", 0.6), ("LogPile", 0.5), ("RockIce", 0.4)],
+        backdrop=dict(color_low=(0.70, 0.84, 0.98), color_high=(0.86, 0.94, 1.0), height=(60, 160), snow=True),
+        sections=[("朝日の丘", "地面すれすれを飛ぶと すれすれボーナス"), ("宝石の雪原", "低く飛んで 宝石を集めよう"),
+                  ("丘の波", "上り下りの丘を すれすれに")],
+        features=dict(low=True, gems=22, gem_kind="gem", shape="gold"),
+    ),
+    CourseDef(
+        id="stonemeadow",
+        title="浮き石の草原",
+        subtitle="紫の石のアーチと 空に浮かぶ石",
+        kind="meadow",
+        sky=SkyPalette(zenith=(0.16, 0.44, 0.92), horizon=(0.74, 0.88, 1.0), cloud_cover=0.60,
+                       cloud_lit=(1.0, 1.0, 1.0), cloud_shadow=(0.74, 0.80, 0.94)),
+        sun_azimuth=100.0, sun_elevation=42.0,
+        sun_color=(1.0, 0.98, 0.92), sun_intensity=9600, ambient_intensity=1.1,
+        fog_color=(0.78, 0.88, 1.0), fog_start=100, fog_end=880,
+        seed=109,
+        palette=dict(
+            grass_a=(0.36, 0.62, 0.24), grass_b=(0.48, 0.72, 0.26), grass_dry=(0.60, 0.70, 0.32),
+            rock=(0.60, 0.52, 0.74), rock_dark=(0.42, 0.37, 0.56), sand=(0.70, 0.66, 0.56),
+            bed_shallow=(0.3, 0.6, 0.7), bed_deep=(0.1, 0.4, 0.5), path=(0.56, 0.62, 0.40),
+            flowers=[(1.0, 1.0, 1.0), (0.95, 0.80, 1.0), (1.0, 0.92, 0.55)],
+        ),
+        props=[("GrassTuft", 1.0), ("RockPurple", 0.8), ("TreeRound", 0.3), ("Bush", 0.5)],
+        backdrop=dict(color_low=(0.56, 0.60, 0.80), color_high=(0.44, 0.48, 0.70), height=(70, 180), snow=False),
+        sections=[("石の野原", "宝石を集めよう"), ("アーチの近道", "アーチの中は せまいけど近道"),
+                  ("浮かぶ石の空", "浮かぶ石を よけながら")],
+        features=dict(arches=(1, 2), floating=(2,), gems=24, gem_kind="gem", shape="gold"),
+    ),
+    CourseDef(
+        id="icecanyon",
+        title="氷の谷",
+        subtitle="うす紫の空と 氷の峡谷",
+        kind="icecanyon",
+        sky=SkyPalette(zenith=(0.46, 0.46, 0.80), horizon=(0.98, 0.82, 0.90), mid=(0.80, 0.70, 0.92),
+                       glow=(1.0, 0.86, 0.84), cloud_lit=(1.0, 0.92, 0.96), cloud_shadow=(0.66, 0.62, 0.82),
+                       cloud_cover=0.60),
+        sun_azimuth=-25.0, sun_elevation=44.0,
+        sun_color=(1.0, 0.94, 0.95), sun_intensity=9600, ambient_intensity=1.35,
+        fog_color=(0.86, 0.80, 0.94), fog_start=70, fog_end=760,
+        seed=113,
+        palette=dict(
+            grass_a=(0.90, 0.92, 1.0), grass_b=(0.82, 0.86, 0.98), grass_dry=(0.78, 0.78, 0.96),
+            rock=(0.84, 0.90, 1.0), rock_dark=(0.68, 0.74, 0.96), sand=(0.90, 0.92, 1.0),
+            bed_shallow=(0.70, 0.86, 0.98), bed_deep=(0.46, 0.64, 0.90),
+            snow=(0.95, 0.96, 1.0),
+            flowers=[],
+        ),
+        props=[("IceCrystal", 1.0), ("RockIce", 0.6)],
+        backdrop=dict(color_low=(0.72, 0.70, 0.90), color_high=(0.86, 0.84, 0.98), height=(160, 380), snow=True),
+        sections=[("氷の入口", "ひし形のゲートを通ろう"), ("氷の柱の林", "氷の柱を よけて"),
+                  ("動くゲート", "ゲートが動く! よく見てくぐろう")],
+        features=dict(shape="diamond", spikes=(1, 2), moving=(2,), gems=16, gem_kind="gem"),
     ),
 ]
 

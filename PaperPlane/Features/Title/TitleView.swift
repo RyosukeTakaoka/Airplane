@@ -8,24 +8,25 @@ struct TitleView: View {
     var body: some View {
         ZStack {
             SkyBackground(imageName: "Course_countryside")
-            // 紙飛行機がゆっくり横切る.
-            Image(systemName: "paperplane.fill")
-                .font(.system(size: 54))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.25), radius: 4, y: 3)
-                .rotationEffect(.degrees(-18))
-                .offset(x: drift ? 520 : -520, y: drift ? -230 : -150)
-                .animation(.easeInOut(duration: 9).repeatForever(autoreverses: true), value: drift)
+            // じゅうたんが, ゆっくり空を横切る.
+            Image("CarpetCard_\(model.progress.pattern.rawValue)")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 170)
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 5)
+                .rotationEffect(.degrees(drift ? -8 : 6))
+                .offset(x: drift ? 470 : -470, y: drift ? -250 : -170)
+                .animation(.easeInOut(duration: 10).repeatForever(autoreverses: true), value: drift)
 
-            VStack(spacing: 28) {
+            VStack(spacing: 26) {
                 VStack(spacing: 6) {
-                    Text("かみひこうき")
-                        .font(Theme.font(64))
-                    Text("チャレンジ")
-                        .font(Theme.font(40))
+                    Text("まほうのじゅうたん")
+                        .font(Theme.font(58))
+                    Text("世界をめぐる空の旅")
+                        .font(Theme.font(32))
                         .foregroundStyle(Theme.coral)
-                    Text("休み時間に, ひと飛び.")
-                        .font(Theme.font(18, .bold))
+                    Text("11 の空と, さいごはソアリンの世界へ")
+                        .font(Theme.font(17, .bold))
                         .foregroundStyle(Theme.ink.opacity(0.7))
                 }
                 .foregroundStyle(Theme.ink)
@@ -33,10 +34,16 @@ struct TitleView: View {
                 .rotationEffect(.degrees(-1.5))
 
                 VStack(spacing: 14) {
-                    Button { model.screen = .hangar } label: {
-                        Label("あそぶ", systemImage: "paperplane.fill")
+                    if model.hasSuspended {
+                        Button { model.continueSuspended() } label: {
+                            Label("つづきから", systemImage: "play.fill")
+                        }
+                        .buttonStyle(PaperButtonStyle(color: Theme.leaf, size: 30))
                     }
-                    .buttonStyle(PaperButtonStyle(color: Theme.coral, size: 30))
+                    Button { model.screen = .worlds } label: {
+                        Label(model.progress.cleared.isEmpty ? "旅に出る" : "ワールドをえらぶ", systemImage: "map.fill")
+                    }
+                    .buttonStyle(PaperButtonStyle(color: Theme.coral, size: model.hasSuspended ? 24 : 30))
 
                     HStack(spacing: 14) {
                         Button { model.rankingCourseID = nil; model.screen = .ranking } label: {
@@ -49,6 +56,15 @@ struct TitleView: View {
                         .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 20))
                     }
                 }
+                HStack(spacing: 18) {
+                    Label("\(model.progress.totalStars)", systemImage: "star.fill").foregroundStyle(Theme.gold)
+                    Label("\(model.progress.totalGems) / \(model.totalGemsInGame)", systemImage: "diamond.fill")
+                        .foregroundStyle(Theme.sky)
+                }
+                .font(Theme.font(18))
+                .padding(.horizontal, 16).padding(.vertical, 6)
+                .background(Capsule().fill(Theme.paper.opacity(0.95)))
+                .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
             }
 
             VStack {
