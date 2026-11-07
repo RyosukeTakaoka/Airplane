@@ -43,6 +43,7 @@ class CourseDef:
     fog_start: float
     fog_end: float
     length: float = 3300.0
+    place: str = ""          # 画面の右上に出す「いまいる場所」(空なら title)
     seed: int = 1
     palette: dict = field(default_factory=dict)  # 地面の色
     props: list = field(default_factory=list)    # (モデル名, 密度)
@@ -55,6 +56,7 @@ class CourseDef:
 COURSES: list[CourseDef] = [
     CourseDef(
         id="countryside",
+        place="日本・西宮(関学)",
         title="関学の空",
         subtitle="教室の窓から, 世界への旅に出よう",
         kind="campus",
@@ -103,6 +105,7 @@ COURSES: list[CourseDef] = [
     ),
     CourseDef(
         id="valley",
+        place="スイス・ツェルマット",
         title="マッターホルン",
         subtitle="アルプスの谷を, あの山へ向かって",
         kind="valley",
@@ -282,6 +285,7 @@ COURSES += [
     ),
     CourseDef(
         id="stonemeadow",
+        place="フランス・パリ",
         title="パリ",
         subtitle="凱旋門をくぐり, エッフェル塔へ",
         kind="meadow",

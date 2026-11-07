@@ -17,6 +17,7 @@ struct HUDView: View {
                     if hud.gemTotal > 0 {
                         GemCounter(gems: hud.gems, total: hud.gemTotal)
                     }
+                    LocationTag(place: course.place ?? course.title)
                 }
                 .padding(.trailing, 88)
             }
@@ -156,6 +157,23 @@ struct GemCounter: View {
         .padding(.vertical, 4)
         .background(Capsule().fill(Theme.paper))
         .overlay(Capsule().stroke(Theme.ink, lineWidth: 2.5))
+    }
+}
+
+/// いまいる場所(「フランス・パリ」など).
+struct LocationTag: View {
+    let place: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "mappin.and.ellipse").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.coral)
+            Text(place).font(Theme.font(15, .bold)).lineLimit(1)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Theme.paper.opacity(0.95)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
     }
 }
 

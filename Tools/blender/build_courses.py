@@ -575,6 +575,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         id=course.id,
         title=course.title,
         subtitle=course.subtitle,
+        place=course.place or course.title,
         version=2,
         length=L,
         kind=course.kind,

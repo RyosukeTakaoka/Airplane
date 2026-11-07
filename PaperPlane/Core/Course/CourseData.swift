@@ -209,6 +209,8 @@ struct CourseData: Codable, Equatable {
     var id: String
     var title: String
     var subtitle: String
+    /// 画面の右上に出す「いまいる場所」(例: 「フランス・パリ」). 無いときは title.
+    var place: String?
     var version: Int
     var length: Float
     var kind: String
