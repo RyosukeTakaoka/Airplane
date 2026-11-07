@@ -41,6 +41,8 @@ import bpy  # noqa: F401
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
+import campus  # noqa: E402
+import paris  # noqa: E402
 import common  # noqa: E402
 import geo  # noqa: E402
 import layout as layout_mod  # noqa: E402
@@ -189,8 +191,25 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     d = np.abs(x - terrain.path_x(z))
     rel = h - terrain.base_level(z)
     ok = above > 0.8
+    if terrain.c.features.get("landmark") == "paris":
+        # パリ: 歩道の並木と, 街の奥(2 列目の建物より外)だけ.
+        walk = (d > paris.SIDEWALK[0] + 4.0) & (d < paris.SIDEWALK[1] - 1.5)
+        return ok & (slope < 0.4) & (walk | (d > paris.ROW2 + 14.0)) & ~paris.in_building_zone(terrain, x, z) \
+            if name != "TreeRound" else ok & (walk | (d > paris.ROW2 + 14.0))
+    if kind == "campus":
+        # 校舎・芝生・住宅地には生やさない. 桜は川の谷(崖の上)だけ. 甲山は森.
+        w = ok & (slope < (0.5 if name == "Bush" else 0.9)) & (rel > 5.0) & ~campus.near_building(x, z, 5.0)
+        dome = campus.kabuto(x, z) > 4.0
+        canyon = (z < campus.CANYON_START + 20.0) & (d < 110.0)
+        in_camp = campus.in_campus(x, z) & (z > campus.CANYON_START)
+        if name == "TreeSakura":
+            return w & canyon & ~dome
+        return w & (dome | canyon | in_camp & (d > 45.0))
     if name.startswith("Rock"):
         return ok & (slope < 1.3)
+    if name == "Chalet":
+        # 山小屋: 川から少し上の, ゆるい斜面. 道(飛ぶところ)からは, はなす.
+        return ok & (slope < 0.45) & (rel > 1.5) & (d > 14.0)
     if name == "Bush":
         w = ok & (slope < 0.5)
         return w
@@ -219,7 +238,7 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     return w
 
 
-MAX_PER_CHUNK = {"Bush": 40, "RockA": 16, "RockB": 16, "GrassTuft": 90, "LanternGround": 10, "IceBlock": 10,
+MAX_PER_CHUNK = {"Chalet": 7, "Bush": 40, "RockA": 16, "RockB": 16, "GrassTuft": 90, "LanternGround": 10, "IceBlock": 10,
                  "LogPile": 6, "default": 55}
 
 
@@ -284,6 +303,80 @@ def place_props(terrain: Terrain, lib: PropLibrary, z_max: float, z_min: float, 
                 k, _part = lib.pick("CloudTower", rng)
                 placed.append(["CloudTower", k, round(tx, 2), -8.0, round(tz, 2), round(rng.random() * 6.28, 3),
                                round(r / 12.0, 3), round(th / 50.0, 3), round(r / 12.0, 3)])
+    return placed, shadows
+
+
+def campus_rng_seed(course: CourseDef) -> int:
+    return course.seed + 99
+
+
+_CAMPUS_CACHE: dict = {}
+
+
+def campus_props(terrain: Terrain, seed: int, z_max: float, z_min: float):
+    """関学の校舎・時計台・並木・家を置く(campus.py の数字のまま). (置いた一覧, 影) を返す."""
+    if seed not in _CAMPUS_CACHE:
+        rng = np.random.default_rng(seed)
+        items = []
+        for b in campus.buildings() + [campus.tower(), campus.classroom(), campus.courtyard()]:
+            dims = props.PROP_INFO[b["name"]]
+            items.append((b["name"], b["variant"], b["x"], b["z"], b["yaw"], 1.0, b.get("sy", 1.0), 1.0,
+                          ("box", b["W"], b["D"], dims["height"])))
+        for name, x, z, sc in campus.lawn_trees():
+            items.append((name, int(rng.integers(0, 4)), x, z, float(rng.random() * 6.28), sc, sc, sc, ("tree",)))
+        for hs in campus.houses(rng):
+            items.append(("House", hs["variant"], hs["x"], hs["z"], hs["yaw"], hs["scale"], hs["scale"], hs["scale"],
+                          ("box", 9.0 * hs["scale"], 8.0 * hs["scale"], 7.8)))
+        _CAMPUS_CACHE[seed] = items
+    c = terrain.c
+    sun_az = math.radians(c.sun_azimuth)
+    sun_xz = np.array([math.sin(sun_az), -math.cos(sun_az)])
+    placed, shadows = [], []
+    for name, k, x, z, yaw, sx, sy, sz, info in _CAMPUS_CACHE[seed]:
+        if not (z_min <= z < z_max):
+            continue
+        y = float(terrain.height(np.array([x]), np.array([z]))[0][0])
+        placed.append([name, int(k), round(x, 2), round(y - 0.3, 2), round(z, 2), round(yaw, 3),
+                       round(sx, 3), round(sy, 3), round(sz, 3)])
+        if info[0] == "tree":
+            shadows.append((x - sun_xz[0] * 3.0, z - sun_xz[1] * 3.0, 3.2 * sx, 0.42))
+        else:
+            # 建物の影: 建物の形にそって, 丸い影をならべる(地面に落ちる影のかわり).
+            _, W, D, H = info
+            cy, sy_ = math.cos(yaw), math.sin(yaw)
+            ax = np.array([cy, -sy_])                       # 建物の横(長い向き)
+            off = -sun_xz * min(H * 0.35, 6.0)
+            r = D * 0.6
+            for u in np.arange(-W / 2 + r * 0.5, W / 2, r * 0.8):
+                shadows.append((x + ax[0] * u + off[0], z + ax[1] * u + off[1], r, 0.5))
+    return placed, shadows
+
+
+def paris_seed(course: CourseDef) -> int:
+    return course.seed + 77
+
+
+def paris_props(terrain: Terrain, course: CourseDef, z_max: float, z_min: float):
+    """パリの石の建物(2 列)とエッフェル塔."""
+    blds = paris.buildings(terrain, course.length, np.random.default_rng(paris_seed(course)))
+    c = terrain.c
+    sun_az = math.radians(c.sun_azimuth)
+    sun_xz = np.array([math.sin(sun_az), -math.cos(sun_az)])
+    placed, shadows = [], []
+    for b in blds:
+        if not (z_min <= b["z"] < z_max):
+            continue
+        y = float(terrain.height(np.array([b["x"]]), np.array([b["z"]]))[0][0])
+        placed.append(["Haussmann", b["variant"], round(b["x"], 2), round(y - 0.3, 2), round(b["z"], 2),
+                       round(b["yaw"], 3), 1.0, round(b["sy"], 3), 1.0])
+        ax = np.array([math.cos(b["yaw"]), -math.sin(b["yaw"])])
+        off = -sun_xz * 6.0
+        for u in np.arange(-12.0, 13.0, 6.0):
+            shadows.append((b["x"] + ax[0] * u + off[0], b["z"] + ax[1] * u + off[1], 8.0, 0.45))
+    ex, ez = paris.eiffel(terrain)
+    if z_min <= ez < z_max:
+        y = float(terrain.height(np.array([ex]), np.array([ez]))[0][0])
+        placed.append(["EiffelTower", 0, round(ex, 2), round(y - 0.3, 2), round(ez, 2), 0.3, 1.0, 1.0, 1.0])
     return placed, shadows
 
 
@@ -382,6 +475,20 @@ def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False)
         X, Z = np.meshgrid(xs, zs)
         placed, shadows = place_props(terrain, lib, z_max, z_min, rng)
         placed += [p for p in lay.extra_props if z_min <= p[4] < z_max]
+        if course.kind == "campus":
+            more, more_shadows = campus_props(terrain, campus_rng_seed(course), z_max, z_min)
+            placed += more
+            shadows += more_shadows
+        if course.features.get("landmark") == "fuji":
+            pz = -1950.0
+            if z_min <= pz < z_max:
+                px = float(terrain.path_x(np.array([pz]))[0]) + 78.0
+                py = float(terrain.height(np.array([px]), np.array([pz]))[0][0])
+                placed.append(["Pagoda", 0, round(px, 2), round(py - 0.5, 2), pz, 0.35, 1.0, 1.0, 1.0])
+        if course.features.get("landmark") == "paris":
+            more, more_shadows = paris_props(terrain, course, z_max, z_min)
+            placed += more
+            shadows += more_shadows
         name = f"{course.id}_{i}"
         if not skip_images:
             color = paint(terrain, X, Z, (pz, px))
@@ -392,7 +499,7 @@ def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False)
 
     # 遠景(細かい地形の外側と, ずっと先・後ろ).
     far_z_max = Z_START + 700.0
-    far_z_min = Z_START - n_chunks * CHUNK_LENGTH - 900.0
+    far_z_min = Z_START - n_chunks * CHUNK_LENGTH - 900.0 - course.features.get("far_extra", 0.0)
     fx = np.linspace(-FAR_HALF_WIDTH, FAR_HALF_WIDTH, 512)
     fz = np.linspace(far_z_max, far_z_min, 1024)
     FX, FZ = np.meshgrid(fx, fz)
@@ -464,7 +571,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
     water = pal.get("bed_shallow", (0.3, 0.6, 0.7))
     path = [[round(px(z), 2), round(lay.ref(float(z)), 2), round(float(z), 1)]
             for z in np.arange(Z_START, -L - END_MARGIN, -20.0)]
-    river_kinds = ("river", "valley", "jungle", "savanna", "icecanyon")
+    river_kinds = ("river", "valley", "jungle", "savanna", "icecanyon", "campus")
     water_kind = "river" if course.kind in river_kinds else "flat" if course.kind in ("coast", "lake") else "none"
     obstacles = [dict(p=[round(tx, 2), 0.0, round(tz, 2)], r=round(r * 0.85, 2), top=round(th, 2))
                  for tx, tz, r, th in terrain.towers] + lay.obstacles
@@ -474,6 +581,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         id=course.id,
         title=course.title,
         subtitle=course.subtitle,
+        place=course.place or course.title,
         version=2,
         length=L,
         kind=course.kind,

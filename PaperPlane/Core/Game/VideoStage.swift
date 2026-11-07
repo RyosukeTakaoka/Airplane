@@ -18,6 +18,8 @@ struct VideoStageData: Codable, Equatable {
         /// クリアに必要な, くぐった輪の割合(ふつうのむずかしさのとき).
         var clearRatio: Float
         var hint: String?
+        /// 画面の右上に出す「いまいる場所」.
+        var place: String?
     }
 
     struct Target: Codable, Equatable {

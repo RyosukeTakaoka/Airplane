@@ -87,7 +87,10 @@ final class SceneDirector {
         view.environment.background = .color(UIColor(srgb: data.fog.color))
 
         let processor = PostProcessor(settings: .init(fogColorSRGB: vec(data.fog.color), fogStart: data.fog.start,
-                                                      fogEnd: data.fog.end, vignette: quality == .high ? 0.16 : 0))
+                                                      fogEnd: data.fog.end, vignette: quality == .high ? 0.16 : 0,
+                                                      skyDistance: data.fog.skyRadius - 300))
+        // 遠くの名所(富士山など)まで描けるように, カメラの見える距離を空のドームに合わせる.
+        camera.camera.far = data.fog.skyRadius + 1500
         post?.detach(from: view)
         processor.attach(to: view)
         post = processor

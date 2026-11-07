@@ -19,6 +19,7 @@ final class VideoStageController {
 
     struct HUD: Equatable {
         var sectionTitle = ""
+        var place: String?
         var section = 0
         var sectionCount = 8
         var playable = true
@@ -248,6 +249,7 @@ final class VideoStageController {
         let sec = s.currentSection
         let ids = s.data.targets(inSection: s.section)
         hud.sectionTitle = sec.title
+        hud.place = sec.place
         hud.section = s.section
         hud.sectionCount = s.data.sections.count
         hud.playable = sec.playable

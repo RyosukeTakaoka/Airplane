@@ -113,7 +113,7 @@ def depth_material(alpha_image=None):
     em = nt.nodes.new("ShaderNodeEmission")
     div = nt.nodes.new("ShaderNodeMath")
     div.operation = "DIVIDE"
-    div.inputs[1].default_value = 4000.0
+    div.inputs[1].default_value = 10000.0
     nt.links.new(cam.outputs["View Distance"], div.inputs[0])
     nt.links.new(div.outputs["Value"], em.inputs["Strength"])
     em.inputs["Color"].default_value = (1, 1, 1, 1)
@@ -283,7 +283,8 @@ def build_scene(course_id: str, focus_z: float):
 
     # 空のドーム(ゲームと同じ UV の約束)と太陽.
     dome = geo.to_blender_mesh("Sky", build_courses.sky_dome(), [sky_material(os.path.join(TEX_DIR, data["sky"] + ".png"))])
-    dome.scale = (3000, 3000, 3000)
+    rad = max(2600.0, data["fog"]["end"] * 1.1)          # アプリの Fog.skyRadius と同じ
+    dome.scale = (rad, rad, rad)
     # ドームが太陽の光をさえぎらないように(影の計算から外す).
     dome.visible_shadow = False
     world = bpy.data.worlds.new("W")
@@ -363,14 +364,14 @@ def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, pla
     scene = bpy.context.scene
     scene.view_settings.exposure = -0.6
     cam = common.add_camera(tuple(rk_to_bl(cam_pos)), tuple(rk_to_bl(look)), lens=lens)
-    cam.data.clip_end = 6000
+    cam.data.clip_end = 10000
 
     target_dir = out_dir or OUT_DIR
     os.makedirs(target_dir, exist_ok=True)
     beauty = os.path.join(target_dir, f"_{out_name}_beauty.png")
     common.render_to(beauty)
 
-    # 奥行き: すべての材質を「距離 ÷ 4000 の明るさ」に置き換えてもう一度描く.
+    # 奥行き: すべての材質を「距離 ÷ 10000 の明るさ」に置き換えてもう一度描く.
     plain = depth_material()
     for obj in scene.objects:
         if obj.type != "MESH":
@@ -407,20 +408,20 @@ def apply_fog(beauty_path, depth_path, data, out_path):
     color = load(beauty_path)
     depth = load(depth_path)[..., 0]
     # Blender は画像を読むとき自動で線形の明るさに直すので, そのまま距離にできる.
-    dist = depth * 4000.0
+    dist = depth * 10000.0
     fog = data["fog"]
-    amount = fog_amount(dist, fog["start"], fog["end"])
+    amount = fog_amount(dist, fog["start"], fog["end"], max(2600.0, fog["end"] * 1.1) - 300.0)
     fc = np.array(fog["color"])
     out = color * (1 - amount[..., None]) + fc[None, None, :] * amount[..., None]
     common.write_png(out_path, out)
 
 
-def fog_amount(dist, start, end):
+def fog_amount(dist, start, end, sky=2300.0):
     t = np.clip((dist - start) / (end - start), 0, 1)
     amount = 1 - np.exp(-t * t * 3.2)
     amount = amount / (1 - math.exp(-3.2))
-    # 空のドーム(距離 2400 より遠い)には霧をかけない.
-    return np.where(dist > 2400, 0.0, np.clip(amount, 0, 1) * FOG_MAX)
+    # 空のドームには霧をかけない.
+    return np.where(dist > sky, 0.0, np.clip(amount, 0, 1) * FOG_MAX)
 
 
 def main():

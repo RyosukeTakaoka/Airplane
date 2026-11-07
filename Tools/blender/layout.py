@@ -18,6 +18,9 @@ import math
 
 import numpy as np
 
+import campus
+import goldengate
+import paris
 import props
 from course_defs import CourseDef
 from terrain import Terrain
@@ -26,11 +29,12 @@ from terrain import Terrain
 ALTITUDE = {
     "river": (9.0, 4.0), "valley": (20.0, 9.0), "coast": (15.0, 5.0), "lake": (13.0, 4.0), "clouds": (29.0, 7.0),
     "jungle": (11.0, 4.0), "forest": (9.0, 3.0), "savanna": (8.0, 3.0), "hills": (5.0, 1.5),
-    "meadow": (8.0, 3.0), "icecanyon": (13.0, 5.0),
+    "meadow": (8.0, 3.0), "icecanyon": (13.0, 5.0), "campus": (10.0, 3.5),
 }
 START_ALTITUDE = {
     "river": 26.0, "valley": 48.0, "coast": 32.0, "lake": 24.0, "clouds": 34.0,
     "jungle": 32.0, "forest": 20.0, "savanna": 22.0, "hills": 14.0, "meadow": 20.0, "icecanyon": 30.0,
+    "campus": campus.START_UP,
 }
 SECTION_COUNT = 3
 RING_GAP = (72.0, 18.0)       # リングの間隔(基本, ゆれ)
@@ -141,6 +145,12 @@ class Layout:
     def build(self):
         self._obstacles()
         self._hazards()
+        if self.c.kind == "campus":
+            self._campus()
+        if self.f.get("landmark") == "paris":
+            self._paris()
+        if self.f.get("landmark") == "goldengate":
+            self._golden_gate()
         self._rings()
         self._birds()
         self._fix_rings()
@@ -164,11 +174,18 @@ class Layout:
                 # 海辺は左が陸(崖). 輪は海の側へだけ大きく振る.
                 lateral = clamp_lateral = min(max(lateral, -3.0), 7.0)
             up = self.base + self.swing * math.sin(k * 0.7)
+            if self.c.kind == "campus":
+                cu = campus.ring_up(z, k, self.base, self.swing)
+                if cu is None:                      # 時計台のまわりは, 専用の輪だけ
+                    z -= RING_GAP[0] + rng.random() * RING_GAP[1]
+                    k += 1
+                    continue
+                up = cu
             if self.in_feature("low_lane", z):
                 # 低く飛ぶ区間(転がる雪玉・雪崩): 地面(水面)のすぐ上.
                 up = 4.0 + 0.8 * math.sin(k * 0.7)
             # 最初の数個はスタートの高さからなだらかに下りる.
-            blend = min(1.0, k / 4.0)
+            blend = min(1.0, k / 4.0) if self.c.kind != "campus" else 1.0   # 関学は正門から, すぐ芝生の高さ
             start_ref = self.ref(0.0)
             if blend < 1.0:
                 target = start_ref + start_up
@@ -254,6 +271,12 @@ class Layout:
             t = np.clip(np.dot(q - a, ab) / max(np.dot(ab, ab), 1e-6), 0, 1)
             return np.linalg.norm(q - (a + ab * t)) < o["r"] + margin
         shape = o.get("shape", "cylinder")
+        if shape == "box":
+            dx, dz = q[0] - o["p"][0], q[2] - o["p"][2]
+            u = dx * o["b"][0] + dz * o["b"][1]
+            w = -dx * o["b"][1] + dz * o["b"][0]
+            return (abs(u) < o["a"][0] + margin and abs(w) < o["a"][1] + margin
+                    and q[1] < o["top"] + margin and q[1] > o.get("bottom", -1e4) - margin)
         if shape == "sphere":
             return np.linalg.norm(q - np.array(o["p"])) < o["r"] + margin
         if shape == "capsule":
@@ -307,7 +330,8 @@ class Layout:
                     up = self.base + (rng.random() - 0.3) * 6.0
                     q = self.point(z + side * 12.0, lat, up)
                     self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=2.0, top=0.0, shape="sphere"))
-                    self.extra_props.append(["StoneFloat", lib_pick("StoneFloat"), round(float(q[0]), 2),
+                    name = "Balloon" if self.f.get("landmark") == "paris" else "StoneFloat"
+                    self.extra_props.append([name, lib_pick(name), round(float(q[0]), 2),
                                              round(float(q[1]), 2), round(float(q[2]), 2),
                                              round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
             # 氷の柱(氷の谷): 谷の中に, 左右交互に.
@@ -318,10 +342,12 @@ class Layout:
                 base_y = self.ground(float(q[0]), float(q[2])) - 0.5
                 self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=2.0,
                                            top=round(base_y + 26.0, 2), bottom=round(base_y - 2.0, 2)))
-                self.extra_props.append(["IceSpike", lib_pick("IceSpike"), round(float(q[0]), 2), round(base_y, 2),
+                spike = "Hoodoo" if self.f.get("landmark") == "grandcanyon" else "IceSpike"
+                self.extra_props.append([spike, lib_pick(spike), round(float(q[0]), 2), round(base_y, 2),
                                          round(float(q[2]), 2), round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
                 # 柱の反対がわに輪(どちらへよければいいか分かるように).
-                self.add_ring(self.point(z, -side * 5.0, self.base - 2.0), z, 2.6, "normal", shape="diamond", slide=False)
+                self.add_ring(self.point(z, -side * 5.0, self.base - 2.0), z, 2.6, "normal",
+                              shape=None if self.f.get("landmark") == "grandcanyon" else "diamond", slide=False)
             z -= 55.0 + rng.random() * 25.0
             k += 1
 
@@ -419,7 +445,89 @@ class Layout:
                     return True
         return False
 
+    def _campus(self):
+        """関学: 校舎・時計台の当たり判定(箱), 並木(円柱), 時計台の横をぬける輪."""
+        for b in campus.boxes():
+            gy = self.ground(b["x"], b["z"])
+            r = math.hypot(b["hw"], b["hd"])
+            bottom = gy + b["bottom"] if "bottom" in b else gy - 2.0
+            self.obstacles.append(dict(p=[round(b["x"], 2), round(gy, 2), round(b["z"], 2)], r=round(r, 2),
+                                       top=round(gy + b["top"], 2), bottom=round(bottom, 2), shape="box",
+                                       a=[round(b["hw"], 2), round(b["hd"], 2)],
+                                       b=[round(b["dir"][0], 4), round(b["dir"][1], 4)]))
+        for name, x, z, sc in campus.lawn_trees():
+            rad, hgt = campus.TREE_SIZE[name]
+            gy = self.ground(x, z)
+            self.obstacles.append(dict(p=[round(x, 2), 0.0, round(z, 2)], r=round(rad * sc, 2),
+                                       top=round(gy + hgt * sc, 2)))
+        # 教室の窓から出て, 中庭の向こうの校舎の屋根をこえる.
+        cz = campus.COURT_Z - campus.COURT["D"] / 2 - 9.0
+        self.add_ring(self.point(cz, 0.0, campus.COURT["ridge"] + 4.5), cz, 2.8, "normal", slide=False)
+        # 時計台: 手前で上がり, 時計の横(左)をぬけて, また下りる.
+        tz = campus.TOWER_Z
+        self.add_ring(self.point(tz + 44.0, -7.0, 14.0), tz + 44.0, 2.8, "normal", slide=False)
+        self.add_ring(self.point(tz, campus.TOWER_PASS_X, campus.TOWER_PASS_UP), tz, 2.8, "boost", slide=False)
+        self.add_ring(self.point(tz - 58.0, -5.0, 15.0), tz - 58.0, 2.8, "normal", slide=False)
+
+    def _paris(self):
+        """パリ: 大通りの両がわの石の建物の当たり判定(箱)."""
+        blds = paris.buildings(self.t, self.L, np.random.default_rng(self.c.seed + 77))
+        for b in paris.boxes(blds):
+            gy = self.ground(b["x"], b["z"])
+            self.obstacles.append(dict(p=[round(b["x"], 2), round(gy, 2), round(b["z"], 2)],
+                                       r=round(math.hypot(b["hw"], b["hd"]), 2), top=round(gy + b["top"], 2),
+                                       bottom=round(gy - 2.0, 2), shape="box",
+                                       a=[round(b["hw"], 2), round(b["hd"], 2)],
+                                       b=[round(b["dir"][0], 4), round(b["dir"][1], 4)]))
+
+    def _golden_gate(self):
+        """道を横切る吊り橋: 塔(2 本)と橋げたの当たり判定. 橋の下に, ブーストの輪."""
+        import goldengate as gg
+        z = gg.BRIDGE_Z
+        r = self.right(z)
+        c = np.array([self.px(z), 0.0, z])
+        yaw = -math.atan2(r[2], r[0])
+        self.extra_props.append(["GoldenGate", 0, round(float(c[0]), 2), 0.0, round(float(c[2]), 2), round(yaw, 3),
+                                 1.0, 1.0, 1.0])
+        d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+        for tx in (-gg.TOWER_X, gg.TOWER_X):
+            q = c + r * tx
+            self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=12.0,
+                                       top=gg.TOWER_TOP, bottom=-10.0, shape="box", a=[3.0, gg.DECK_HALF + 3.0], b=d))
+        mid = (gg.SPAN[0] + gg.SPAN[1]) / 2
+        q = c + r * mid
+        half = (gg.SPAN[1] - gg.SPAN[0]) / 2
+        self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=round(half, 1),
+                                   top=gg.DECK[1] + 1.2, bottom=gg.DECK[0], shape="box", a=[half, gg.DECK_HALF], b=d))
+        self.add_ring(self.point(z, 0.0, self.base - 1.0), z, 2.8, "boost", slide=False)
+
+    def _arch_paris(self, z):
+        """パリ: 凱旋門のような石の門. 門の中(近道)と, 外を回る道."""
+        r = self.right(z)
+        c = np.array([self.px(z), 0.0, z])
+        gy = self.ground(float(c[0]), float(c[2])) - 0.3
+        yaw = -math.atan2(r[2], r[0])
+        self.extra_props.append(["ArcTriomphe", 0, round(float(c[0]), 2), round(gy, 2), round(float(c[2]), 2),
+                                 round(yaw, 3), 1.0, 1.0, 1.0])
+        d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+        hx_in, hx, hz = 4.69, 9.4, 3.5
+        for side in (-1, 1):
+            q = c + r * (side * (hx_in + hx) / 2)
+            self.obstacles.append(dict(p=[round(float(q[0]), 2), round(gy, 2), round(float(q[2]), 2)],
+                                       r=round(math.hypot((hx - hx_in) / 2, hz), 2), top=round(gy + 24.5, 2),
+                                       bottom=round(gy - 2.0, 2), shape="box", a=[round((hx - hx_in) / 2, 2), hz], b=d))
+        self.obstacles.append(dict(p=[round(float(c[0]), 2), round(gy, 2), round(float(c[2]), 2)],
+                                   r=round(math.hypot(hx, hz), 2), top=round(gy + 24.5, 2), bottom=round(gy + 15.5, 2),
+                                   shape="box", a=[hx, hz], b=d))
+        inside = np.array([c[0], gy + 8.5, c[2]])
+        self.add_ring(inside, z, 2.2, "boost", branch=1)
+        self.add_gem(inside + self.forward(z) * 14.0)
+        outer = c + r * 20.0
+        self.add_ring(np.array([outer[0], gy + 8.5, outer[2]]), z, 2.7, "normal", branch=2)
+
     def _arch(self, z, k):
+        if self.f.get("landmark") == "paris":
+            return self._arch_paris(z)
         """石のアーチ(1.4 倍の大きさ). 飛ぶ高さで, 柱のあいだ(近道)か, 外がわを回るかをえらぶ."""
         S = 1.4
         r = self.right(z)
@@ -465,6 +573,8 @@ class Layout:
                 q = self.point(z, lat, self.base + (rng.random() - 0.5) * 5.0)
             if any(self._inside(o, q, 2.5) for o in self.obstacles):
                 q[1] += 6.0
+                if any(self._inside(o, q, 2.5) for o in self.obstacles):
+                    continue                    # 建物の中になるなら, 置かない
             self.add_gem(q)
 
     def _winds(self):
@@ -502,7 +612,7 @@ class Layout:
 
     def start_placement(self) -> dict:
         sy = self.ground(0.0, 0.0) if not self.t.has_water() or self.c.kind == "lake" else 0.0
-        if self.c.kind in ("river", "valley", "jungle", "savanna", "icecanyon"):
+        if self.c.kind in ("river", "valley", "jungle", "savanna", "icecanyon", "campus"):
             sy = self.ref(0.0)
         y = sy + START_ALTITUDE[self.c.kind]
         return dict(p=[0.0, round(y, 2), 0.0], f=[round(float(v), 4) for v in self.forward(0.0)])

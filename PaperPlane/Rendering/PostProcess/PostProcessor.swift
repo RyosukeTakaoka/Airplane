@@ -19,6 +19,8 @@ final class PostProcessor: @unchecked Sendable {
         var vignette: Float = 0.16
         var saturation: Float = 1.06
         var flash: Float = 0
+        /// これより遠い(= 空のドーム)には霧をかけない.
+        var skyDistance: Float = 2300
     }
 
     /// Fog.metal の FogUniforms と同じ並び.
@@ -84,7 +86,7 @@ final class PostProcessor: @unchecked Sendable {
         var u = Uniforms(projection: context.projection,
                          fogColor: SIMD4(fog, 1),
                          fogStart: s.fogStart, fogEnd: s.fogEnd, fogMax: s.fogMax,
-                         skyDistance: 2300, vignette: s.vignette, saturation: s.saturation,
+                         skyDistance: s.skyDistance, vignette: s.vignette, saturation: s.saturation,
                          flash: s.flash, encodeSRGB: srgbValues ? 1 : 0)
         encoder.setComputePipelineState(pipeline)
         encoder.setTexture(context.sourceColorTexture, index: 0)

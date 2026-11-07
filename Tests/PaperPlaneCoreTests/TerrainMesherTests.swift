@@ -11,7 +11,7 @@ final class TerrainMesherTests: XCTestCase {
 
     func testChunkMeshIsValidAndFacesUp() throws {
         let world = try loadWorld("countryside")
-        let chunk = world.data.chunks[2]
+        let chunk = world.data.chunks[6]          // 川の谷(はじめの区画はキャンパスの台地)
         let m = TerrainMesher.chunk(world.ground, zMax: chunk.zMax, zMin: chunk.zMin, splitRock: true, uv: .init())
         XCTAssertEqual(m.ground.positions.count, 201 * 81)
         XCTAssertFalse(m.rock.isEmpty, "the river canyon has cliffs")
@@ -26,7 +26,7 @@ final class TerrainMesherTests: XCTestCase {
         // 地面の面は崖の面よりゆるい.
         XCTAssertTrue(faceNormals(m.ground).allSatisfy { $0.y >= TerrainMesher.rockSlopeNY - 1e-4 })
         // 区画の端と端がつながっている(次の区画の最初の行 = この区画の最後の行).
-        let next = TerrainMesher.chunk(world.ground, zMax: world.data.chunks[3].zMax, zMin: world.data.chunks[3].zMin,
+        let next = TerrainMesher.chunk(world.ground, zMax: world.data.chunks[7].zMax, zMin: world.data.chunks[7].zMin,
                                        splitRock: false, uv: .init())
         XCTAssertEqual(m.ground.positions.last, next.ground.positions[200])
     }

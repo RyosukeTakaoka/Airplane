@@ -5,6 +5,8 @@ struct CourseInfo: Identifiable, Equatable {
     let id: String
     let title: String
     let subtitle: String
+    /// 画面の右上に出す「いまいる場所」.
+    var place: String? = nil
     let length: Float
     let ringCount: Int
     let gemCount: Int
@@ -31,7 +33,8 @@ enum CourseCatalog {
                                   sectionTitles: v.sections.map(\.title), isVideo: true)
             }
             guard let course = try? CourseData.decode(from: data) else { return nil }
-            return CourseInfo(id: id, title: course.title, subtitle: course.subtitle, length: course.length,
+            return CourseInfo(id: id, title: course.title, subtitle: course.subtitle, place: course.place ?? course.title,
+                              length: course.length,
                               ringCount: course.rings.count, gemCount: course.collectibles?.count ?? 0,
                               difficulty: difficulty, sectionTitles: course.sectionList.map(\.title), isVideo: false)
         }

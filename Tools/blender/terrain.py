@@ -14,7 +14,10 @@ import math
 import bpy  # noqa: F401
 import numpy as np
 
+import campus
 import common
+import goldengate
+import paris
 from course_defs import CourseDef
 
 INNER_HALF_WIDTH = 320.0   # 細かい地形の範囲(左右)
@@ -52,6 +55,8 @@ class Terrain:
                 r = 7 + rng.random() * 6
                 gap = r + 4 + 22 + rng.random() * (6 if k % 2 == 0 else 16)
                 zz = float(z) + rng.normal() * 20     # 先に前後の位置を決めて, その場所の道からはかる
+                if course.features.get("landmark") == "goldengate" and abs(zz - goldengate.BRIDGE_Z) < goldengate.STACK_CLEAR:
+                    continue                           # 橋のまわりには, 岩の柱を立てない
                 x = float(self.path_x(np.array([zz]))[0]) + (-gap if k % 2 == 0 else gap)
                 self.stacks.append((x, zz, r, 18 + rng.random() * 16))
         if course.kind == "lake":
@@ -71,6 +76,8 @@ class Terrain:
 
     def path_x(self, z: np.ndarray) -> np.ndarray:
         """飛ぶ道(川)の中心の x. ゆるい S 字に曲がる."""
+        if self.c.kind == "campus":
+            return campus.path_x(z)
         p = self.phase
         amp = 40.0 if self.c.kind != "clouds" else 44.0
         x = (amp * np.sin(z / 820.0 * 2 * math.pi + p[0])
@@ -86,9 +93,10 @@ class Terrain:
         "jungle": dict(w=(12.0, 4.0), rim=(13.0, 7.0), wall=(12.0, 8.0), deep=False, hills=16.0),
         "savanna": dict(w=(11.0, 5.0), rim=(4.5, 3.0), wall=(22.0, 12.0), deep=False, hills=8.0),
         "icecanyon": dict(w=(11.0, 3.0), rim=(28.0, 12.0), wall=(20.0, 10.0), deep=True, hills=18.0),
+        "campus": dict(w=(8.0, 3.0), rim=(campus.PLATEAU, 3.0), wall=(11.0, 6.0), deep=False, hills=8.0),
     }
     # 下流へ下がる割合(1 m 進むと何 m 下がるか).
-    SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026}
+    SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026, "campus": 0.010}
 
     def base_level(self, z: np.ndarray) -> np.ndarray:
         """川の水面の高さ(下流ほど低い). 海と湖では 0 のまま."""
@@ -103,6 +111,10 @@ class Terrain:
     def ref_level(self, z) -> np.ndarray:
         """飛ぶ高さの基準: 水のあるコースは水面, 無いコースは道の上の地面."""
         z = np.asarray(z, float)
+        if self.c.kind == "campus":
+            # キャンパスの台地の上は地面, 谷になってからは水面.
+            h, _ = self.height(self.path_x(z), z)
+            return np.maximum(self.base_level(z), h)
         if self.has_water() or self.c.kind == "clouds":
             return self.base_level(z)
         h, _ = self.height(self.path_x(z), z)
@@ -119,7 +131,51 @@ class Terrain:
         """(地面の高さ, 水面の高さ) を返す. 水が無いところの水面は -1000."""
         x = np.asarray(x, float)
         z = np.asarray(z, float)
+        h, w = self._height_base(x, z)
+        if self.c.features.get("landmark") == "matterhorn":
+            h = np.maximum(h, self._matterhorn(x, z))
+        if self.c.features.get("landmark") == "fuji":
+            h = np.maximum(h, self._fuji(x, z))
+        return h, w
+
+    FUJI = (60.0, -4700.0, 1450.0, 1050.0)     # 中心 x, z, すその半径, 高さ
+
+    def _fuji(self, x, z):
+        """富士山: すそが広く, 上ほど急な, 左右対称の山. てっぺんは平らで, 少しくぼむ(火口)."""
+        cx, cz, R, H = self.FUJI
+        r = np.hypot(np.asarray(x, float) - cx, np.asarray(z, float) - cz)
+        t = np.clip(1.0 - r / R, 0.0, 1.0)
+        h = H * t ** 1.45
+        h = np.minimum(h, H * 0.965) - np.where(r < R * 0.035, (1 - r / (R * 0.035)) * 18.0, 0.0)
+        h = h + (self.noise(self.n_mid, x, z, 90.0) - 0.5) * 14.0 * np.sin(math.pi * t)
+        return np.where(t > 0, h - 8.0, -1000.0)
+
+    def _matterhorn(self, x, z):
+        """マッターホルン: 4 つの稜線をもつ, とがった山. てっぺんは少し東(右)へ曲がる.
+        谷のずっと先(ゴールの向こう)に立ち, スタートから見える."""
+        cx, cz, R, H = 230.0, -4350.0, 640.0, 1600.0
+        base = float(self.base_level(np.array([-3300.0]))[0]) - 20.0
+        x = np.asarray(x, float)
+        z = np.asarray(z, float)
+        t = np.zeros(np.broadcast(x, z).shape)
+        a = math.radians(24.0)
+        for _ in range(3):
+            # 上へ行くほど中心がずれる(てっぺんの「かぎ」).
+            ox, oz = cx + 210.0 * t ** 2.5, cz + 70.0 * t ** 2.5
+            u = (x - ox) * math.cos(a) - (z - oz) * math.sin(a)
+            v = (x - ox) * math.sin(a) + (z - oz) * math.cos(a)
+            r = (np.abs(u) ** 1.7 + np.abs(v * 1.1) ** 1.7) ** (1 / 1.7)     # 4 つのするどい稜線
+            t = np.clip(1.0 - r / R, 0.0, 1.0)
+        rough = (self.noise(self.n_mid, x, z, 140.0) - 0.5) * 60.0 * np.sin(math.pi * np.clip(t, 0, 1))
+        h = base + H * t ** 1.05 + rough
+        return np.where(t > 0, h, -1000.0)
+
+    def _height_base(self, x, z):
+        x = np.asarray(x, float)
+        z = np.asarray(z, float)
         kind = self.c.kind
+        if kind == "campus":
+            return self._campus(x, z)
         if kind in self.RIVER_STYLE:
             return self._river(x, z, self.RIVER_STYLE[kind])
         if kind == "forest":
@@ -159,7 +215,15 @@ class Terrain:
         bed = -2.4 * (1 - np.clip(a / w_r, 0, 1) ** 2) - 0.25
         bank_h = 0.15 + np.clip((a - w_r) / bank, 0, 1) * 0.9
         t = np.clip((a - wall_start) / wall_w, 0, 1)
-        if deep:
+        if deep and self.c.features.get("landmark") == "grandcanyon":
+            # グランドキャニオン: 高くて, 段々になった崖(地層ごとに, 平らな棚と急な崖がくり返す).
+            rim = rim * 1.9
+            sm = t * t * (3 - 2 * t)
+            steps = sm * 6.0
+            terrace = (np.floor(steps) + common.smoothstep(0.55, 1.0, steps - np.floor(steps))) / 6.0
+            wall = 1.0 + (rim - 1.0) * np.minimum(terrace, sm * 1.15 + 0.02)
+            wall += (self.noise(self.n_fine, x, z, 40.0) - 0.5) * 5.0 * np.sin(np.pi * t)
+        elif deep:
             t = t ** 1.25
             wall = 1.0 + (rim - 1.0) * (t * t * (3 - 2 * t))
             # 岩のゴツゴツ.
@@ -175,6 +239,26 @@ class Terrain:
         prof = np.where(a < w_r, bed, np.where(a < wall_start, bank_h, wall + hills))
         h = level + prof + self._edge_mountains(x, z, self.c.backdrop["height"])
         water = level + 0.0
+        return h, water
+
+    def _campus(self, x, z):
+        """関学: 平らな台地(キャンパスと住宅地) → 仁川の谷. 右の奥に甲山, 左の遠くに六甲の山なみ."""
+        style = self.RIVER_STYLE["campus"]
+        h, water = self._river(x, z, style)
+        edge = self._edge_mountains(x, z, self.c.backdrop["height"])
+        h = h - edge                                   # 山なみは, あとで左右の高さを変えて足す
+        level = self.base_level(z)
+        d = x - self.path_x(z)
+        a = np.abs(d)
+        # 台地: キャンパスの中は真っ平ら. 外は少しだけ波うつ.
+        roll = (self.noise(self.n_big, x, z, 420.0) - 0.45) * 5.0 * common.smoothstep(170.0, 320.0, a)
+        flat = level + campus.PLATEAU + roll
+        fill = campus.plateau_fill(z)
+        h = fill * flat + (1 - fill) * h
+        # 甲山(谷の中にははみ出さない).
+        h = h + campus.kabuto(x, z) * common.smoothstep(28.0, 260.0, a)    # なだらかに(崖にならないように)
+        # 六甲の山なみ: 左(-x)の遠くは高く, 右は低い(大阪の平野).
+        h = h + edge * np.where(d < 0, 0.9, 0.3)
         return h, water
 
     def _path_wave(self, z, amp: float) -> np.ndarray:
@@ -210,6 +294,10 @@ class Terrain:
         a = np.abs(x - self.path_x(z))
         floor = self._path_wave(z, 5.0)
         rolls = (self.noise(self.n_big, x, z, 340.0) - 0.4) * 18.0 + (self.noise(self.n_mid, x, z, 110.0) - 0.5) * 6.0
+        if self.c.features.get("landmark") == "paris":
+            # パリ: 平らな街(遠くだけ少し起伏).
+            floor = floor * 0.3
+            rolls = rolls * 0.08 * common.smoothstep(150.0, 400.0, a)
         h = floor + rolls * (0.3 + 0.7 * common.smoothstep(14.0, 120.0, a))
         h = h + self._edge_mountains(x, z, self.c.backdrop["height"])
         return h, np.full_like(h, -1000.0)
@@ -231,6 +319,13 @@ class Terrain:
             wob = (self.noise(self.n_fine, x, z, 14.0) - 0.5) * 3.0
             pillar = sh * common.smoothstep(r + 3.0, r - 1.0, dist + wob) + (self.noise(self.n_fine, x, z, 8.0) - 0.5) * 1.5
             h = np.maximum(h, np.where(dist < r + 4, pillar - 1.0, -100))
+        if self.c.features.get("landmark") == "goldengate":
+            # 橋の右はしを受ける, 沖の岬.
+            dz = np.asarray(z, float) - goldengate.BRIDGE_Z
+            dx = x - (self.path_x(np.full_like(np.asarray(z, float), goldengate.BRIDGE_Z)) + goldengate.HEADLAND_X + 60.0)
+            head = 46.0 * common.smoothstep(150.0, 60.0, np.hypot(dx * 0.8, dz * 0.6)) \
+                + (self.noise(self.n_mid, x, z, 60.0) - 0.5) * 6.0
+            h = np.maximum(h, np.where(head > 1.0, head, -100.0))
         land = np.clip(-e / 600.0, 0, 1)
         h = h + self._edge_mountains(x, z, self.c.backdrop["height"]) * land
         return h, np.zeros_like(h)
@@ -381,6 +476,36 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
         cavity = np.clip(lap * 0.06, 0, 0.35)[..., None]
         out = out * (1 - cavity)
 
+    if c.kind == "campus":
+        out = campus.paint_overlay(out, X, Z, H, col, n_fine, n_mid, detail)
+    if c.features.get("landmark") == "paris":
+        out = paris.paint_overlay(terrain, out, X, Z, n_fine, n_mid)
+    if c.features.get("landmark") == "fuji":
+        # 富士山: 上は雪(すじ状に下へのびる), 下は青みがかった森.
+        fj = terrain._fuji(X, Z)
+        on = (fj >= H - 0.5)[..., None].astype(float)
+        cx, cz, R, Hf = terrain.FUJI
+        ang = np.arctan2(Z - cz, X - cx)
+        rel = (fj + 8.0) / Hf
+        line = 0.40 + 0.07 * np.sin(ang * 23.0 + n_mid * 4.0) + 0.04 * np.sin(ang * 61.0) + (n_fine - 0.5) * 0.04
+        snow_t = common.smoothstep(line - 0.01, line + 0.03, rel)[..., None]
+        forest = lin((0.20, 0.27, 0.30))[None, None, :] * (0.85 + n_mid[..., None] * 0.3)
+        rocky = lin((0.42, 0.40, 0.42))[None, None, :] * (0.9 + n_fine[..., None] * 0.2)
+        mid = common.smoothstep(0.22, 0.38, rel)[..., None]
+        base_col = forest * (1 - mid) + rocky * mid
+        snow = lin((0.96, 0.98, 1.0))[None, None, :]
+        out = out * (1 - on) + (base_col * (1 - snow_t) + snow * snow_t) * on
+    if c.features.get("landmark") == "matterhorn":
+        # マッターホルン: 黒っぽい岩の面に, ゆるいところだけ雪のすじ. 稜線は白い.
+        horn = terrain._matterhorn(X, Z)
+        on = (horn >= H - 0.5)[..., None].astype(float)
+        dark = lin((0.30, 0.29, 0.30))[None, None, :] * (0.85 + n_mid[..., None] * 0.3)
+        streak = common.smoothstep(2.6, 1.9, slope + (n_mid - 0.5) * 1.8 + (n_fine - 0.5) * 0.8)[..., None]
+        high = common.smoothstep(300.0, 900.0, H - terrain.base_level(Z))[..., None]
+        snow = lin((0.95, 0.97, 1.0))[None, None, :]
+        horn_col = dark * (1 - streak * (0.5 + 0.5 * high)) + snow * streak * (0.5 + 0.5 * high)
+        out = out * (1 - on) + horn_col * on
+
     # 雲の影(ゆっくり大きなまだら).
     cs = common.smoothstep(0.62, 0.74, terrain.noise(terrain.n_big, X + 3000, Z, 420.0))[..., None]
     out = out * (1 - cs * 0.22)
@@ -412,6 +537,11 @@ def rock_texture(course: CourseDef, size: int = 512) -> np.ndarray:
     t = np.clip(0.25 + bands * 0.28 + big * 0.45 + (fine - 0.5) * 0.3, 0, 1)
     out = dark[None, None, :] * (1 - t[..., None]) + rock[None, None, :] * t[..., None]
     out *= (1 - crack[..., None] * 0.35)
+    if "rock_light" in pal:
+        # 白っぽい地層の帯(グランドキャニオンの石灰岩・砂岩).
+        light = lin(pal["rock_light"])
+        band2 = common.smoothstep(0.62, 0.84, np.sin((v * 4 + big * 0.22) * 2 * np.pi + 1.3) * 0.5 + 0.5)
+        out = out * (1 - band2[..., None] * 0.75) + light[None, None, :] * band2[..., None] * 0.75
     # 上向きの縁(段の上面)を少し明るく.
     edge = np.clip(np.roll(strata, 2, 0) - strata, 0, 1)
     out *= (1 + edge[..., None] * 0.35)

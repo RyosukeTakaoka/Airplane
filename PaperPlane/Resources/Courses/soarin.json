@@ -12,7 +12,8 @@
    "end": 27.7,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "ビルの間を左右に! 最後は上へ"
+   "hint": "ビルの間を左右に! 最後は上へ",
+   "place": "アメリカ・ニューヨーク"
   },
   {
    "title": "滝",
@@ -20,7 +21,8 @@
    "end": 32.7,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "しぶきの中へ, まっすぐ"
+   "hint": "しぶきの中へ, まっすぐ",
+   "place": "アイスランドの滝"
   },
   {
    "title": "ヴェネツィア",
@@ -28,7 +30,8 @@
    "end": 39.4,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "運河へ下りていこう"
+   "hint": "運河へ下りていこう",
+   "place": "イタリア・ヴェネツィア"
   },
   {
    "title": "ドバイ",
@@ -36,7 +39,8 @@
    "end": 51.9,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "上がって, 塔のそばを"
+   "hint": "上がって, 塔のそばを",
+   "place": "アラブ首長国連邦・ドバイ"
   },
   {
    "title": "香港",
@@ -44,7 +48,8 @@
    "end": 60.1,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "夜景の上を, ゆったりと"
+   "hint": "夜景の上を, ゆったりと",
+   "place": "中国・香港"
   },
   {
    "title": "ピラミッド",
@@ -52,7 +57,8 @@
    "end": 71.5,
    "playable": true,
    "clearRatio": 0.6,
-   "hint": "急降下! スフィンクスの間をぬけて, 壁にそって上へ"
+   "hint": "急降下! スフィンクスの間をぬけて, 壁にそって上へ",
+   "place": "エジプト・ギザ"
   },
   {
    "title": "砂漠と魔法のランプ",
@@ -60,7 +66,8 @@
    "end": 90.9,
    "playable": false,
    "clearRatio": 0.0,
-   "hint": "ランプが…!"
+   "hint": "ランプが…!",
+   "place": "アラビアの砂漠"
   },
   {
    "title": "帰り道",
@@ -68,7 +75,8 @@
    "end": 110.9,
    "playable": true,
    "clearRatio": 0.5,
-   "hint": "おうちへ帰ろう"
+   "hint": "おうちへ帰ろう",
+   "place": "日本・西宮(関学)"
   }
  ],
  "targets": [

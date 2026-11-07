@@ -97,7 +97,8 @@ final class CourseScene {
             data.chunks.map { ch in
                 let terrain = TerrainMesher.chunk(world.ground, zMax: ch.zMax, zMin: ch.zMin, splitRock: data.kind != "clouds", uv: uv)
                 // 障害物の小物(倒れた木・アーチ・氷の柱など)は, かるい画質でも必ず出す.
-                let placed: Set<String> = ["Log", "StoneArch", "StoneFloat", "IceSpike"]
+                let placed: Set<String> = ["Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort",
+                                             "ClockTower", "TreeMeta", "ClassroomWing", "CourtyardWing"]
                 let instances = lighter
                     ? ch.props.enumerated().filter { $0.offset % 2 == 0 || placed.contains($0.element.name) }.map(\.element)
                     : ch.props
@@ -308,7 +309,8 @@ final class CourseScene {
         feather.roughness = .init(floatLiteral: 0.8)
         feather.faceCulling = .none
         var snow = PhysicallyBasedMaterial()
-        snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1) : .white)
+        // 転がるもの: 雪の谷では雪玉(白), グランドキャニオン(kind = "icecanyon")では赤茶色の岩.
+        snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.62, green: 0.38, blue: 0.26, alpha: 1) : .white)
         snow.roughness = .init(floatLiteral: 0.95)
         for o in world.data.obstacles {
             switch o.model {
@@ -514,7 +516,7 @@ final class CourseScene {
         let dome = try assets.model("SkyDome")
         let tex = try assets.texture(world.data.sky, ext: "png")
         Self.forEachModel(in: dome) { $0.model?.materials = [Materials.sky(tex)] }
-        dome.scale = SIMD3(repeating: 2600)
+        dome.scale = SIMD3(repeating: world.data.fog.skyRadius)
         root.addChild(dome)
         skyDome = dome
     }

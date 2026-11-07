@@ -23,7 +23,7 @@ import common
 import geo
 from geo import Part
 
-ATLAS_CELLS = 8
+ATLAS_CELLS = 16
 
 # (名前, sRGB の色). 並び順がマスの番号になる.
 SWATCHES = [
@@ -61,11 +61,77 @@ SWATCHES = [
     ("snow", (0.93, 0.96, 1.0)),
     ("grass_tuft", (0.46, 0.70, 0.28)),
     ("savanna_rock", (0.66, 0.52, 0.40)),
+    # 関学の校舎(スパニッシュ・ミッション・スタイル)と, まわりの家.
+    ("wall_cream", (0.88, 0.84, 0.77)),
+    ("wall_base", (0.77, 0.71, 0.63)),
+    ("roof_tile", (0.64, 0.25, 0.20)),
+    ("roof_tile_dark", (0.46, 0.17, 0.14)),
+    ("window", (0.20, 0.22, 0.27)),
+    ("door", (0.42, 0.28, 0.20)),
+    ("clock_face", (0.98, 0.97, 0.92)),
+    ("clock_hand", (0.16, 0.15, 0.14)),
+    ("house_white", (0.95, 0.95, 0.93)),
+    ("house_beige", (0.90, 0.83, 0.70)),
+    ("house_gray", (0.80, 0.80, 0.78)),
+    ("roof_gray", (0.38, 0.40, 0.44)),
+    ("roof_brown", (0.46, 0.32, 0.24)),
+    ("roof_blue", (0.34, 0.42, 0.54)),
+    ("house_pink", (0.92, 0.76, 0.76)),
+    ("house_blue", (0.78, 0.84, 0.90)),
+    ("meta", (0.62, 0.66, 0.30)),
+    ("meta_light", (0.76, 0.74, 0.36)),
+    # スタートの教室.
+    ("floor_wood", (0.64, 0.48, 0.32)),
+    ("ceiling", (0.96, 0.96, 0.94)),
+    ("classroom_wall", (0.92, 0.90, 0.86)),
+    ("blackboard", (0.18, 0.32, 0.26)),
+    ("curtain", (0.88, 0.80, 0.64)),
+    ("desk_top", (0.82, 0.68, 0.48)),
+    ("steel", (0.56, 0.58, 0.62)),
+    # アルプスの山小屋(マッターホルン).
+    ("chalet_wood", (0.44, 0.29, 0.19)),
+    ("stone_white", (0.90, 0.89, 0.86)),
+    ("roof_slate", (0.42, 0.42, 0.45)),
+    # パリ.
+    ("roof_zinc", (0.54, 0.59, 0.65)),
+    ("iron", (0.46, 0.37, 0.29)),
+    # 模様のあるマス(窓のガラス: わく・さん・空のうつりこみ). build_atlas で絵を描く.
+    ("tex_window", (0.20, 0.22, 0.27)),
+    ("stone_paris_b", (0.86, 0.81, 0.71)),
+    ("stone_paris_c", (0.91, 0.88, 0.80)),
+    ("downpipe", (0.48, 0.46, 0.44)),
+    ("vermilion", (0.82, 0.25, 0.16)),
+    ("roof_copper", (0.30, 0.33, 0.32)),
+    ("gg_orange", (0.78, 0.25, 0.14)),
+    ("asphalt", (0.30, 0.30, 0.32)),
+    ("canyon_red", (0.72, 0.38, 0.24)),
+    ("canyon_cream", (0.86, 0.74, 0.58)),
+    ("canyon_dark", (0.52, 0.28, 0.20)),
 ]
+TEXTURED = {"tex_window"}
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
 
-def build_atlas(path: str, size: int = 256) -> None:
+def _paint_window(cell: int) -> np.ndarray:
+    """窓の絵(下が画像の下). 明るいわく, 十字のさん, 上ほど空がうつる濃い青のガラス, ななめの光."""
+    yy, xx = np.mgrid[0:cell, 0:cell] / (cell - 1)
+    top = 1.0 - yy                                     # 1 = 窓の上
+    frame = np.array((0.93, 0.92, 0.89))
+    glass = np.array((0.15, 0.18, 0.23))[None, None, :] * (1 - top[..., None] * 0.2) \
+        + np.array((0.42, 0.52, 0.66))[None, None, :] * (top[..., None] ** 1.6) * 0.75
+    streak = np.exp(-((xx - top * 0.8 - 0.05) / 0.07) ** 2) * 0.22
+    glass = glass + streak[..., None]
+    b = 0.09
+    is_frame = (xx < b) | (xx > 1 - b) | (yy < b) | (yy > 1 - b) | (np.abs(xx - 0.5) < 0.035) \
+        | (np.abs(top - 0.62) < 0.03)
+    img = np.where(is_frame[..., None], frame[None, None, :], glass)
+    # わくの内がわの影.
+    inner = ((xx > b) & (xx < b + 0.04)) | ((yy > b) & (yy < b + 0.04))
+    img = np.where((inner & ~is_frame)[..., None], img * 0.6, img)
+    return np.clip(img, 0, 1)
+
+
+def build_atlas(path: str, size: int = 1024) -> None:
     """色見本画像. 1 マスの中は下(暗い)→上(明るい)のなめらかな変化."""
     cell = size // ATLAS_CELLS
     img = np.zeros((size, size, 3))
@@ -81,8 +147,31 @@ def build_atlas(path: str, size: int = 256) -> None:
         block = np.broadcast_to(block, (cell, cell, 3)).copy()
         y0 = (ATLAS_CELLS - 1 - cy) * cell  # UV の v は下が 0 なので, 下の段から詰める
         block *= (0.96 + noise[y0:y0 + cell, cx * cell:(cx + 1) * cell, None] * 0.08)
+        if _name in TEXTURED:
+            block = _paint_window(cell)
         img[y0:y0 + cell, cx * cell:(cx + 1) * cell] = block
     common.write_png(path, img)
+
+
+def tex_uv(name: str, inset: float = 0.04):
+    """模様のあるマスの UV のはし (u0, v0, u1, v1). 左下が (u0, v0)."""
+    i = SWATCH_INDEX[name]
+    cx, cy = i % ATLAS_CELLS, i // ATLAS_CELLS
+    return ((cx + inset) / ATLAS_CELLS, (cy + inset) / ATLAS_CELLS,
+            (cx + 1 - inset) / ATLAS_CELLS, (cy + 1 - inset) / ATLAS_CELLS)
+
+
+def _tex_quad(p0, p1, p2, p3, name, normal) -> Part:
+    """模様のマスを, 4 点の板いっぱいに貼る(p0 = 左下, p1 = 右下, p2 = 右上, p3 = 左上)."""
+    u0, v0, u1, v1 = tex_uv(name)
+    v = np.array([p0, p1, p2, p3], float)
+    uv = np.array([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+    t = np.array([(0, 1, 2), (0, 2, 3)])
+    fn = np.cross(v[1] - v[0], v[2] - v[0])
+    if np.dot(fn, np.asarray(normal, float)) < 0:
+        t = t[:, ::-1]
+    n = geo.normalize(np.asarray(normal, float)[None, :].repeat(6, 0).astype(float))
+    return Part(v[t.ravel()], np.arange(6).reshape(2, 3), n, uv[t.ravel()])
 
 
 def swatch_uv(name: str, shade: np.ndarray) -> np.ndarray:
@@ -510,6 +599,761 @@ def grass_tuft(rng) -> Part:
     return geo.merge(parts)
 
 
+# ---------------------------------------------------------------------------
+# 建物(関学の校舎・時計台・家). 箱と屋根と窓を組み合わせる.
+# 形の大きさ(m)は campus.py の HALL_LONG / HALL_SHORT / CLOCK と同じ(当たり判定の箱もそこから作る).
+# ---------------------------------------------------------------------------
+
+
+def _shaded(v, t, swatch, y0, y1, lo=0.3, hi=0.9, center=None) -> Part:
+    """三角形ごとに頂点を分けた, 角のある形. 高さで明るさを変える.
+    center を渡すと, 面がその点の外を向くように巻き順をそろえる(裏の面は描かれないので)."""
+    v = np.asarray(v, float)
+    t = np.asarray(t, int)
+    tv = v[t.ravel()]
+    tt = np.arange(len(tv)).reshape(-1, 3)
+    fn = np.cross(tv[tt[:, 1]] - tv[tt[:, 0]], tv[tt[:, 2]] - tv[tt[:, 0]])
+    if center is not None:
+        mid = (tv[tt[:, 0]] + tv[tt[:, 1]] + tv[tt[:, 2]]) / 3
+        flip = np.sum(fn * (mid - np.asarray(center, float)), axis=1) < 0
+        tt[flip] = tt[flip][:, ::-1]
+        fn[flip] = -fn[flip]
+    n = np.repeat(geo.normalize(fn), 3, axis=0)
+    shade = lo + (hi - lo) * np.clip((tv[:, 1] - y0) / max(y1 - y0, 1e-3), 0, 1)
+    return Part(tv, tt, n, swatch_uv(swatch, shade))
+
+
+def _box(x0, x1, y0, y1, z0, z1, swatch, lo=0.3, hi=0.9) -> Part:
+    v = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)]
+    t = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1),
+         (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    c = ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+    return _shaded(v, t, swatch, y0, y1, lo, hi, center=c)
+
+
+def _quad(p0, p1, p2, p3, swatch, normal, shade=0.5) -> Part:
+    """4 つの点の板(normal の向きに表). 窓・扉・時計の針."""
+    v = np.array([p0, p1, p2, p3], float)
+    t = np.array([(0, 1, 2), (0, 2, 3)])
+    part = _shaded(v, t, swatch, 0, 1, shade, shade, center=v.mean(0) - np.asarray(normal, float))
+    return part
+
+
+def _window(cx, cy, w, h, z, side, swatch="window", arch=False) -> Part:
+    """壁(z = 一定の面)に貼る窓. side = +1 なら +z を向く. arch なら上が半円."""
+    zz = z + side * 0.05
+    if swatch == "window":
+        # 窓: わくとガラスの絵を貼り, 下に石の窓台をつける.
+        parts = [_tex_quad((cx - w / 2, cy - h / 2, zz), (cx + w / 2, cy - h / 2, zz), (cx + w / 2, cy + h / 2, zz),
+                           (cx - w / 2, cy + h / 2, zz), "tex_window", (0, 0, side))]
+        if h > 0.8 and not arch:
+            ys = cy - h / 2 - 0.02
+            zo = zz + side * 0.2
+            parts.append(_quad((cx - w / 2 - 0.15, ys, zz), (cx + w / 2 + 0.15, ys, zz), (cx + w / 2 + 0.15, ys, zo),
+                               (cx - w / 2 - 0.15, ys, zo), "wall_base", (0, 1, 0), 0.85))
+            parts.append(_quad((cx - w / 2 - 0.15, ys - 0.14, zo), (cx + w / 2 + 0.15, ys - 0.14, zo),
+                               (cx + w / 2 + 0.15, ys, zo), (cx - w / 2 - 0.15, ys, zo), "wall_base", (0, 0, side), 0.6))
+    else:
+        parts = [_quad((cx - w / 2, cy - h / 2, zz), (cx + w / 2, cy - h / 2, zz), (cx + w / 2, cy + h / 2, zz),
+                       (cx - w / 2, cy + h / 2, zz), swatch, (0, 0, side), 0.45)]
+    if arch:
+        seg = 6
+        top = cy + h / 2
+        pts = [(cx + math.cos(math.pi * k / seg) * w / 2, top + math.sin(math.pi * k / seg) * w / 2, zz)
+               for k in range(seg + 1)]
+        v = np.array([(cx, top, zz)] + pts, float)
+        t = np.array([(0, k + 1, k + 2) for k in range(seg)])
+        parts.append(_shaded(v, t, swatch, 0, 1, 0.45, 0.45, center=(cx, top, zz - side)))
+    return geo.merge(parts)
+
+
+def _window_x(cz, cy, w, h, x, side, swatch="window", arch=False) -> Part:
+    """壁(x = 一定の面)に貼る窓. _window を 90° 回したもの."""
+    p = _window(0.0, cy, w, h, 0.0, 1, swatch, arch)
+    m = geo.rot_y(math.pi / 2 if side > 0 else -math.pi / 2)
+    return geo.transformed(p, m, (x, 0, cz))
+
+
+def _hip_roof(W, D, eave, ridge, over, swatch="roof_tile") -> Part:
+    """寄せ棟の屋根(瓦). 横 x が長い. 軒の裏(下向きの面)も付ける."""
+    hx, hz = W / 2 + over, D / 2 + over
+    rx = max(W / 2 - D / 2, 0.0)
+    v = [(-hx, eave, hz), (hx, eave, hz), (hx, eave, -hz), (-hx, eave, -hz), (-rx, ridge, 0), (rx, ridge, 0)]
+    t = [(0, 1, 5), (0, 5, 4), (2, 3, 4), (2, 4, 5), (1, 2, 5), (3, 0, 4)]
+    roof = _shaded(v, t, swatch, eave, ridge, 0.35, 0.95, center=(0, eave - 3.0, 0))
+    soffit = _shaded([(-hx, eave, hz), (hx, eave, hz), (hx, eave, -hz), (-hx, eave, -hz)], [(0, 1, 2), (0, 2, 3)],
+                     "wall_base", eave - 1, eave, 0.3, 0.3, center=(0, eave + 1.0, 0))
+    cap = _box(-rx - 0.2, rx + 0.2, ridge - 0.15, ridge + 0.25, -0.3, 0.3, "roof_tile_dark", 0.5, 0.7)
+    return geo.merge([roof, soffit, cap] + _tile_strips(hx, rx, hz, eave, ridge))
+
+
+def _tile_rows(hx, hz, eave, ridge, inset_fn=None, step=1.15):
+    """瓦の段: 屋根の長い 2 面に, 軒と平行な細い線を何本も(瓦が重なった段)."""
+    out = []
+    for side in (-1, 1):
+        for f in np.arange(step / max(hz, 1e-3), 0.97, step / max(hz, 1e-3)):
+            y = eave + (ridge - eave) * f + 0.035
+            z = side * hz * (1 - f)
+            half = hx if inset_fn is None else inset_fn(f)
+            dz = side * 0.10
+            out.append(_quad((-half, y, z + dz), (half, y, z + dz), (half, y + 0.07, z - dz), (-half, y + 0.07, z - dz),
+                             "roof_tile_dark", (0, hz, side * (ridge - eave)), 0.6))
+    return out
+
+
+def _tile_strips(hx, rx, hz, eave, ridge, gap=0.95):
+    """瓦の列: 屋根の長い 2 面に, 軒から棟へ細い濃い線を並べる(スペイン瓦のみぞ)."""
+    out = _tile_rows(hx, hz, eave, ridge, inset_fn=lambda f: rx + (hx - rx) * (1 - f))
+    w = 0.2
+    for side in (-1, 1):
+        for x in np.arange(-hx + gap / 2, hx, gap):
+            # 寄せ棟では, 棟に近いところほど面がせまい(三角の面には線を引かない).
+            if abs(x) > rx + (hx - rx) * 0.15:
+                continue
+            a = (x - w / 2, eave + 0.04, side * hz)
+            b = (x + w / 2, eave + 0.04, side * hz)
+            c = (x + w / 2, ridge + 0.03, 0.0)
+            d = (x - w / 2, ridge + 0.03, 0.0)
+            out.append(_quad(a, b, c, d, "roof_tile_dark", (0, hz, side * (ridge - eave)), 0.55))
+    return out
+
+
+def _gable_roof(W, D, eave, ridge, over, swatch, wall) -> Part:
+    """切り妻の屋根(横 x にそって棟). 妻(三角の壁)は wall の色."""
+    hx, hz = W / 2 + over, D / 2 + over
+    v = [(-hx, eave, hz), (hx, eave, hz), (hx, ridge, 0), (-hx, ridge, 0), (-hx, eave, -hz), (hx, eave, -hz)]
+    t = [(0, 1, 2), (0, 2, 3), (5, 4, 3), (5, 3, 2)]
+    roof = _shaded(v, t, swatch, eave, ridge, 0.35, 0.95, center=(0, eave - 3.0, 0))
+    gv = [(-W / 2, eave, D / 2), (-W / 2, eave, -D / 2), (-W / 2, ridge - 0.3, 0),
+          (W / 2, eave, D / 2), (W / 2, eave, -D / 2), (W / 2, ridge - 0.3, 0)]
+    gables = geo.merge([_shaded(gv[:3], [(0, 1, 2)], wall, eave, ridge, 0.7, 0.9, center=(1.0, eave + 0.5, 0)),
+                        _shaded(gv[3:], [(0, 1, 2)], wall, eave, ridge, 0.7, 0.9, center=(-1.0, eave + 0.5, 0))])
+    soffit = _shaded([(-hx, eave, hz), (hx, eave, hz), (hx, eave, -hz), (-hx, eave, -hz)], [(0, 1, 2), (0, 2, 3)],
+                     wall, eave - 1, eave, 0.3, 0.3, center=(0, eave + 1.0, 0))
+    return geo.merge([roof, gables, soffit])
+
+
+def _hall_body(rng, W, D, eave, ridge, floors=3, portico_at=0.0, spacing=3.8, big_entrance=False,
+               roof="hip") -> list:
+    """校舎の本体: 台・壁・軒の帯・瓦屋根・窓(1 階はアーチ)・入口のポーチ.
+    floors 階建て. roof = "hip"(寄せ棟) / "gable"(切り妻. 妻は, ミッション風の曲線の壁)."""
+    parts = [
+        _box(-W / 2 - 0.3, W / 2 + 0.3, -1.5, 1.0, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.4, 0.7),
+        _box(-W / 2, W / 2, 1.0, eave, -D / 2, D / 2, "wall_cream", 0.5, 0.95),
+        _box(-W / 2 - 0.25, W / 2 + 0.25, eave - 0.55, eave, -D / 2 - 0.25, D / 2 + 0.25, "wall_base", 0.6, 0.8),
+    ]
+    if roof == "hip":
+        parts.append(_hip_roof(W, D, eave, ridge, 0.9))
+    else:
+        parts.append(_gable_roof(W, D, eave, ridge, 0.6, "roof_tile", "wall_cream"))
+        parts += _tile_strips_gable(W / 2 + 0.6, D / 2 + 0.6, eave, ridge)
+        for side in (-1, 1):
+            parts.append(_mission_gable(D, eave, ridge, side * W / 2, side))
+    fh = (eave - 1.6) / floors                       # 1 階ぶんの高さ
+    # 1 階の上の帯と, 雨どい(たての管). ドローンの映像の校舎のように.
+    parts.append(_box(-W / 2 - 0.1, W / 2 + 0.1, 1.0 + fh - 0.15, 1.0 + fh + 0.1, -D / 2 - 0.1, D / 2 + 0.1,
+                      "wall_base", 0.55, 0.75))
+    for x in np.arange(-W / 2 + 1.2, W / 2, 13.0):
+        for side in (-1, 1):
+            zz = side * (D / 2 + 0.12)
+            parts.append(_box(float(x) - 0.09, float(x) + 0.09, 0.0, eave - 0.3, zz - 0.09, zz + 0.09, "downpipe",
+                              0.4, 0.7))
+    n = int((W - 6.0) // spacing)
+    xs = (np.arange(n) - (n - 1) / 2) * spacing
+    door_w = 7.5 if big_entrance else 5.0
+    for f in range(floors):
+        cy = 1.0 + fh * (f + 0.5)
+        h = fh * 0.55
+        arch = f == 0
+        for x in xs:
+            for side in (-1, 1):
+                if side > 0 and abs(x - portico_at) < door_w and arch:
+                    continue
+                parts.append(_window(float(x), cy, 1.5, h, side * D / 2, side, arch=arch))
+        if roof == "hip":
+            for side in (-1, 1):
+                for z in (-D / 4, D / 4):
+                    parts.append(_window_x(z, cy, 1.4, h, side * W / 2, side, arch=arch))
+    # 入口のポーチ(正面 = +z): アーチの入口と, 小さな切り妻の屋根.
+    pw = 4.2 if big_entrance else 3.2
+    ph = 6.2 if big_entrance else 5.4
+    cx = portico_at
+    parts.append(_box(cx - pw, cx + pw, -1.0, ph, D / 2 - 0.2, D / 2 + 2.4, "wall_cream", 0.5, 0.95))
+    parts.append(_window(cx, ph * 0.42, pw * 0.9, ph * 0.5, D / 2 + 2.4, 1, swatch="door", arch=True))
+    pr = _gable_roof(pw * 2, 2.6, ph, ph + 1.6, 0.4, "roof_tile", "wall_cream")
+    pr = geo.transformed(pr, geo.rot_y(math.pi / 2), (cx, 0, D / 2 + 1.1))
+    parts.append(pr)
+    return parts
+
+
+def _tile_strips_gable(hx, hz, eave, ridge, gap=0.95):
+    out = _tile_rows(hx, hz, eave, ridge)
+    w = 0.2
+    for side in (-1, 1):
+        for x in np.arange(-hx + gap / 2, hx, gap):
+            a = (x - w / 2, eave + 0.04, side * hz)
+            b = (x + w / 2, eave + 0.04, side * hz)
+            c = (x + w / 2, ridge + 0.03, 0.0)
+            d = (x - w / 2, ridge + 0.03, 0.0)
+            out.append(_quad(a, b, c, d, "roof_tile_dark", (0, hz, side * (ridge - eave)), 0.55))
+    return out
+
+
+def _mission_gable(D, eave, ridge, x, side) -> Part:
+    """ミッション風の妻壁: 屋根より少し高く立ち上がる, 曲線のふちの壁. まん中に飾りの紋と, アーチの窓 3 つ.
+    x = 一定の面(建物のはし)に, 外(side)を向けて置く."""
+    seg = 18
+    top = ridge + 2.2
+    # 輪かく: 両はしは軒の高さ → S 字にふくらみ → まん中で一番高い(少し平ら).
+    zs = np.linspace(-D / 2 - 0.4, D / 2 + 0.4, seg + 1)
+    u = np.abs(zs) / (D / 2 + 0.4)
+    prof = eave + 0.3 + (top - eave - 0.3) * (1 - u ** 2.2) + 0.9 * np.sin(u * math.pi) ** 2
+    prof = np.where(u < 0.18, top, prof)
+    xx = x + side * 0.35
+    pts_top = [(xx, float(y), float(z)) for y, z in zip(prof, zs)]
+    pts_bot = [(xx, eave - 0.6, float(z)) for z in zs]
+    v = np.array(pts_bot + pts_top, float)
+    t = []
+    n = seg + 1
+    for k in range(seg):
+        t += [(k, k + 1, n + k + 1), (k, n + k + 1, n + k)]
+    front = _shaded(v, t, "wall_cream", eave, top, 0.75, 0.98, center=(xx - side, eave + 2, 0))
+    vb = v.copy()
+    vb[:, 0] -= side * 0.3          # 裏の面は少し内がわに(同じ所に重ねると, ちらつく)
+    back = _shaded(vb, t, "wall_cream", eave, top, 0.6, 0.8, center=(xx + side, eave + 2, 0))
+    # 上のふち(笠石).
+    cap = []
+    for k in range(seg):
+        a, b = pts_top[k], pts_top[k + 1]
+        cap.append(_quad((a[0] - 0.3, a[1] + 0.25, a[2]), (b[0] - 0.3, b[1] + 0.25, b[2]),
+                         (b[0] + 0.3, b[1] + 0.25, b[2]), (a[0] + 0.3, a[1] + 0.25, a[2]), "wall_base", (0, 1, 0), 0.8))
+    deco = []
+    # 紋(四つ葉): 小さな円を 4 つ.
+    cy = eave + (top - eave) * 0.58
+    for dy, dz in ((0.45, 0), (-0.45, 0), (0, 0.45), (0, -0.45)):
+        ring = [(math.cos(2 * math.pi * k / 10) * 0.55, math.sin(2 * math.pi * k / 10) * 0.55) for k in range(10)]
+        vv = np.array([(0, 0)] + ring)
+        verts = np.array([(xx + side * 0.06, cy + dy + q[1], dz + q[0]) for q in vv], float)
+        tt = np.array([(0, k + 1, (k + 1) % 10 + 1) for k in range(10)])
+        deco.append(_shaded(verts, tt, "wall_base", 0, 1, 0.55, 0.55, center=(xx - side, cy, 0)))
+    # 妻の下の, アーチの窓 3 つ(バルコニーの窓).
+    for dz in (-1.6, 0.0, 1.6):
+        w = _window(0.0, eave - 2.6, 1.0, 1.8, 0.0, 1, arch=True)
+        m = geo.rot_y(math.pi / 2 if side > 0 else -math.pi / 2)
+        deco.append(geo.transformed(w, m, (x, 0, dz)))
+    deco.append(_box(x + (0.0 if side > 0 else -1.2), x + (1.2 if side > 0 else 0.0), eave - 4.0, eave - 3.7,
+                     -2.6, 2.6, "wall_base", 0.5, 0.7))
+    return geo.merge([front, back] + cap + deco)
+
+
+def campus_hall(rng, kind: str) -> Part:
+    """関学の校舎. 正面(入口)は +z.
+    "long": 横 100・奥行 14・3 階(軒 12.6・棟 16.2)・寄せ棟(中央芝生のまわり).
+    "short": 横 60・奥行 15・4 階(軒 15.6・棟 19.4)・切り妻 + ミッション風の妻壁(高等部)."""
+    if kind == "long":
+        W, D, eave, ridge, floors, roof = 100.0, 14.0, 12.6, 16.2, 3, "hip"
+    elif kind == "low":
+        W, D, eave, ridge, floors, roof = 60.0, 14.0, 7.4, 10.2, 2, "hip"
+    else:
+        W, D, eave, ridge, floors, roof = 60.0, 15.0, 15.6, 19.4, 4, "gable"
+    at = float(rng.choice([0.0, -W / 4, W / 4]))
+    parts = _hall_body(rng, W, D, eave, ridge, floors=floors, portico_at=at, spacing=3.4 + rng.random() * 0.5,
+                       roof=roof)
+    if kind == "long" and rng.random() < 0.5:
+        # 屋根の上の小さな塔(鐘の塔).
+        bx = float(rng.choice([-W / 3, W / 3]))
+        parts.append(_box(bx - 1.4, bx + 1.4, ridge - 1.0, ridge + 3.2, -1.4, 1.4, "wall_cream", 0.6, 0.95))
+        parts.append(_window(bx, ridge + 1.6, 1.0, 1.4, 1.4, 1, arch=True))
+        parts.append(geo.transformed(_hip_roof(2.8, 2.8, ridge + 3.2, ridge + 4.6, 0.35), np.eye(3), (bx, 0, 0)))
+    return geo.merge(parts)
+
+
+def _inner_quad(p0, p1, p2, p3, swatch, normal, shade=0.6) -> Part:
+    return _quad(p0, p1, p2, p3, swatch, normal, shade)
+
+
+def classroom_wing(rng) -> Part:
+    """スタートの教室がある校舎(高等部・4 階建て). 横 50・奥行 15・軒 15.6・棟 19.4. 正面は +z.
+    3 階に教室(横 ±6.3・床 8.0・天井 12.6). 正面の壁に大きな窓(横 ±2.8・床から 0.6〜3.9)があき, そこから外へ.
+    当たり判定は campus.py の boxes() と同じ数字."""
+    W, D, eave, ridge = 50.0, 15.0, 15.6, 19.4
+    fl, ce, hx = 8.0, 12.6, 6.3
+    wx, wy0, wy1 = 2.8, fl + 0.6, fl + 3.9
+    zf = D / 2
+    parts = [
+        _box(-W / 2 - 0.3, W / 2 + 0.3, -1.5, 1.0, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.4, 0.7),
+        _box(-W / 2 - 0.25, W / 2 + 0.25, eave - 0.55, eave, -D / 2 - 0.25, D / 2 + 0.25, "wall_base", 0.6, 0.8),
+        _gable_roof(W, D, eave, ridge, 0.6, "roof_tile", "wall_cream"),
+    ]
+    parts += _tile_strips_gable(W / 2 + 0.6, D / 2 + 0.6, eave, ridge)
+    for side in (-1, 1):
+        parts.append(_mission_gable(D, eave, ridge, side * W / 2, side))
+    # 外の壁: 裏・左右は箱の面. 正面は窓の穴をあけて 4 枚.
+    body = _box(-W / 2, W / 2, 1.0, eave, -D / 2, D / 2, "wall_cream", 0.5, 0.95)
+    keep = np.ones(len(body.t) // 1, bool)
+    tri_z = body.v[body.t].mean(axis=1)[:, 2]
+    keep = tri_z < zf - 0.01
+    parts.append(Part(body.v, body.t[keep], body.n, body.uv))
+    n_out = (0, 0, 1)
+    for a, b in (((-W / 2, 1.0), (-wx, eave)), ((wx, 1.0), (W / 2, eave)), ((-wx, 1.0), (wx, wy0)),
+                 ((-wx, wy1), (wx, eave))):
+        parts.append(_quad((a[0], a[1], zf), (b[0], a[1], zf), (b[0], b[1], zf), (a[0], b[1], zf), "wall_cream",
+                           n_out, 0.85))
+    # 外の窓(4 階ぶん). 教室のところはあけておく.
+    fh = (eave - 1.6) / 4
+    for f in range(4):
+        cy = 1.0 + fh * (f + 0.5)
+        for x in np.arange(-W / 2 + 3.0, W / 2 - 2.0, 3.4):
+            if abs(x) < hx + 0.8 and abs(cy - (fl + 2.2)) < 2.5:
+                continue
+            parts.append(_window(float(x), cy, 1.5, fh * 0.55, zf, 1, arch=f == 0))
+            parts.append(_window(float(x), cy, 1.5, fh * 0.55, -D / 2, -1, arch=f == 0))
+    # 教室の中(内向きの面).
+    zi = zf - 0.3                                   # 正面の壁の内がわ
+    zb = -D / 2 + 0.3
+    parts.append(_inner_quad((-hx, fl, zb), (hx, fl, zb), (hx, fl, zi), (-hx, fl, zi), "floor_wood", (0, 1, 0), 0.55))
+    parts.append(_inner_quad((-hx, ce, zb), (hx, ce, zb), (hx, ce, zi), (-hx, ce, zi), "ceiling", (0, -1, 0), 0.8))
+    for sx in (-1, 1):
+        x = sx * hx
+        parts.append(_inner_quad((x, fl, zb), (x, ce, zb), (x, ce, zi), (x, fl, zi), "classroom_wall", (-sx, 0, 0), 0.8))
+        parts.append(_inner_quad((x - sx * 0.02, fl, zb), (x - sx * 0.02, fl + 1.0, zb), (x - sx * 0.02, fl + 1.0, zi),
+                                 (x - sx * 0.02, fl, zi), "wall_base", (-sx, 0, 0), 0.75))
+    parts.append(_inner_quad((-hx, fl, zb), (hx, fl, zb), (hx, ce, zb), (-hx, ce, zb), "classroom_wall", (0, 0, 1), 0.8))
+    parts.append(_inner_quad((-3.6, fl + 1.0, zb + 0.03), (3.6, fl + 1.0, zb + 0.03), (3.6, fl + 2.4, zb + 0.03),
+                             (-3.6, fl + 2.4, zb + 0.03), "blackboard", (0, 0, 1), 0.55))
+    # 正面の壁の内がわ(窓のまわり)と, 窓のあつみ(黒いわく).
+    for a, b in (((-hx, fl), (-wx, ce)), ((wx, fl), (hx, ce)), ((-wx, fl), (wx, wy0)), ((-wx, wy1), (wx, ce))):
+        parts.append(_inner_quad((a[0], a[1], zi), (b[0], a[1], zi), (b[0], b[1], zi), (a[0], b[1], zi),
+                                 "classroom_wall", (0, 0, -1), 0.8))
+    parts.append(_inner_quad((-hx, fl, zi - 0.02), (-wx - 0.4, fl, zi - 0.02), (-wx - 0.4, fl + 1.0, zi - 0.02),
+                             (-hx, fl + 1.0, zi - 0.02), "wall_base", (0, 0, -1), 0.75))
+    parts.append(_inner_quad((wx + 0.4, fl, zi - 0.02), (hx, fl, zi - 0.02), (hx, fl + 1.0, zi - 0.02),
+                             (wx + 0.4, fl + 1.0, zi - 0.02), "wall_base", (0, 0, -1), 0.75))
+    fw = 0.2
+    for a, b in (((-wx - fw, wy0 - fw), (-wx, wy1 + fw)), ((wx, wy0 - fw), (wx + fw, wy1 + fw)),
+                 ((-wx, wy0 - fw), (wx, wy0)), ((-wx, wy1), (wx, wy1 + fw))):
+        parts.append(_box(a[0], b[0], a[1], b[1], zi - 0.08, zf + 0.04, "clock_hand", 0.4, 0.5))
+    # カーテン(窓の左右, ひだのある布).
+    for sx in (-1, 1):
+        for k in range(6):
+            x0 = sx * (wx + 0.25 + k * 0.26)
+            dz = 0.1 if k % 2 == 0 else 0.0
+            parts.append(_box(min(x0, x0 + sx * 0.27), max(x0, x0 + sx * 0.27), fl + 0.25, ce - 0.15,
+                              zi - 0.35 - dz, zi - 0.2 - dz, "curtain", 0.55, 0.95))
+    # 机と椅子(前に 2 列, うしろに 2 列).
+    for cz in (2.4, 4.6, -1.6, -3.9, -5.6):
+        for cx in (-4.6, -1.6, 1.6, 4.6):
+            if abs(cz) < 3.0 and abs(cx) < 2.0:
+                continue                            # じゅうたんのいるところは空ける
+            top = fl + 0.72
+            parts.append(_box(cx - 0.33, cx + 0.33, top - 0.04, top, cz - 0.25, cz + 0.25, "desk_top", 0.6, 0.9))
+            for lx in (-0.29, 0.29):
+                for lz in (-0.21, 0.21):
+                    parts.append(_box(cx + lx - 0.02, cx + lx + 0.02, fl, top - 0.04, cz + lz - 0.02, cz + lz + 0.02,
+                                      "steel", 0.4, 0.6))
+            sz = cz - 0.55
+            parts.append(_box(cx - 0.21, cx + 0.21, fl + 0.42, fl + 0.46, sz - 0.2, sz + 0.2, "desk_top", 0.6, 0.85))
+            parts.append(_box(cx - 0.21, cx + 0.21, fl + 0.46, fl + 0.85, sz - 0.22, sz - 0.18, "desk_top", 0.6, 0.85))
+            for lx in (-0.18, 0.18):
+                parts.append(_box(cx + lx - 0.02, cx + lx + 0.02, fl, fl + 0.42, sz - 0.02, sz + 0.02, "steel", 0.4, 0.6))
+    return geo.merge(parts)
+
+
+def chalet(rng) -> Part:
+    """アルプスの山小屋(ツェルマット): 白い石の 1 階, 黒っぽい木の 2・3 階, 軒の深い屋根, ベランダと花."""
+    W, D = 9.0 + rng.random() * 3.0, 8.0 + rng.random() * 1.5
+    e = 7.6
+    ridge = e + 2.6
+    parts = [_box(-W / 2, W / 2, -1.5, 2.8, -D / 2, D / 2, "stone_white", 0.5, 0.9),
+             _box(-W / 2, W / 2, 2.8, e, -D / 2, D / 2, "chalet_wood", 0.45, 0.85)]
+    roof = _gable_roof(W, D, e, ridge, 1.4, "roof_slate", "chalet_wood")
+    parts.append(geo.transformed(roof, geo.rot_y(math.pi / 2), (0, 0, 0)) if rng.random() < 0.5 else roof)
+    for y in (3.9, 6.2):
+        for x in np.linspace(-W / 2 + 1.6, W / 2 - 1.6, 3):
+            parts.append(_window(float(x), y, 1.1, 1.1, D / 2, 1))
+            parts.append(_window(float(x), y, 1.1, 1.1, -D / 2, -1))
+        # ベランダ(手すり)と, 赤い花の箱.
+        parts.append(_box(-W / 2 + 0.3, W / 2 - 0.3, y - 1.1, y - 0.95, D / 2, D / 2 + 1.1, "chalet_wood", 0.5, 0.7))
+        parts.append(_box(-W / 2 + 0.3, W / 2 - 0.3, y - 0.95, y - 0.3, D / 2 + 1.0, D / 2 + 1.1, "chalet_wood", 0.4, 0.6))
+        parts.append(_box(-W / 2 + 0.5, W / 2 - 0.5, y - 0.3, y - 0.05, D / 2 + 0.95, D / 2 + 1.2, "roof_tile", 0.7, 0.9))
+    parts.append(_window(0.0, 1.2, 1.2, 2.0, D / 2, 1, swatch="door"))
+    return geo.merge(parts)
+
+
+def _beam(p0, p1, w0, w1, swatch, lo=0.4, hi=0.8) -> Part:
+    """2 点をむすぶ, 先が細くなる四角い柱(鉄骨・はり). どの向きでも使える."""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    a = p1 - p0
+    a /= max(np.linalg.norm(a), 1e-6)
+    helper = np.array([0.0, 1.0, 0.0]) if abs(a[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    u = np.cross(a, helper)
+    u /= np.linalg.norm(u)
+    v = np.cross(a, u)
+    corners = [(1, 1), (1, -1), (-1, -1), (-1, 1)]
+    v0 = [p0 + (u * cu + v * cv) * w0 for cu, cv in corners]
+    v1 = [p1 + (u * cu + v * cv) * w1 for cu, cv in corners]
+    verts = np.array(v0 + v1)
+    t = []
+    for k in range(4):
+        j = (k + 1) % 4
+        t += [(k, j, 4 + j), (k, 4 + j, 4 + k)]
+    t += [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7)]
+    c = (p0 + p1) / 2
+    part = _shaded(verts, t, swatch, min(p0[1], p1[1]), max(p0[1], p1[1]) + 1e-3, lo, hi, center=c)
+    return part
+
+
+def haussmann(rng) -> Part:
+    """パリの石の建物(オスマン様式). 横 30・奥行 14・6 階・屋根(灰色のマンサード)のてっぺん 24 m. 正面は +z.
+    1 階は石の店, 2 階と 5 階に鉄のバルコニー, 屋根には小さな窓と煙突."""
+    W, D = 30.0, 14.0
+    e, top = 19.5, 24.0
+    stone = str(rng.choice(["wall_cream", "stone_paris_b", "stone_paris_c"]))
+    parts = [_box(-W / 2, W / 2, -1.5, 4.5, -D / 2, D / 2, "wall_base", 0.45, 0.75),
+             _box(-W / 2, W / 2, 4.5, e, -D / 2, D / 2, stone, 0.55, 0.98),
+             _box(-W / 2 - 0.3, W / 2 + 0.3, e - 0.5, e, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.6, 0.8),
+             _box(-W / 2 - 0.2, W / 2 + 0.2, 4.3, 4.8, -D / 2 - 0.2, D / 2 + 0.2, "wall_base", 0.6, 0.85)]
+    # 階と階のあいだの, 細い石の帯.
+    for y in (7.5, 10.5, 13.5, 16.5):
+        parts.append(_box(-W / 2 - 0.08, W / 2 + 0.08, y - 0.12, y + 0.08, -D / 2 - 0.08, D / 2 + 0.08, stone, 0.5, 0.7))
+    # 1 階の石積みの横のみぞ.
+    for side in (-1, 1):
+        for y in np.arange(0.6, 4.2, 0.75):
+            zz = side * (D / 2 + 0.02)
+            parts.append(_quad((-W / 2, y, zz), (W / 2, y, zz), (W / 2, y + 0.07, zz), (-W / 2, y + 0.07, zz),
+                               "rock_dark", (0, 0, side), 0.5))
+    # マンサード屋根: 急な下の面と, 平らな上.
+    ins = 2.6
+    v = [(-W / 2, e, D / 2), (W / 2, e, D / 2), (W / 2, e, -D / 2), (-W / 2, e, -D / 2),
+         (-W / 2 + ins, top, D / 2 - ins), (W / 2 - ins, top, D / 2 - ins), (W / 2 - ins, top, -D / 2 + ins),
+         (-W / 2 + ins, top, -D / 2 + ins)]
+    t = [(0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (4, 5, 6), (4, 6, 7)]
+    parts.append(_shaded(v, t, "roof_zinc", e, top, 0.45, 0.9, center=(0, e - 2.0, 0)))
+    cols = np.arange(-W / 2 + 2.2, W / 2 - 1.5, 3.0)
+    for side in (-1, 1):
+        for x in cols:
+            parts.append(_window(float(x), 2.2, 2.2, 3.0, side * D / 2, side, swatch="window", arch=True))
+            for f in range(5):
+                cy = 6.0 + f * 2.8
+                parts.append(_window(float(x), cy, 1.1, 1.9, side * D / 2, side))
+            # 屋根の小さな窓.
+            if int((x + W) / 3.0) % 2 == 0:
+                zz = side * (D / 2 - ins * 0.55)
+                parts.append(_box(float(x) - 0.55, float(x) + 0.55, e + 1.0, e + 3.0, zz - 0.5, zz + 0.5, "wall_cream",
+                                  0.6, 0.9))
+                parts.append(_window(float(x), e + 2.0, 0.6, 1.0, zz + side * 0.5, side))
+        # 鉄のバルコニー(2 階と 5 階).
+        for y in (6.9, 15.3):
+            zb = side * (D / 2 + 0.7)
+            parts.append(_box(-W / 2 + 0.6, W / 2 - 0.6, y - 1.4, y - 1.25, min(side * D / 2, zb), max(side * D / 2, zb),
+                              "wall_base", 0.5, 0.7))
+            parts.append(_box(-W / 2 + 0.6, W / 2 - 0.6, y - 1.25, y - 0.4, zb - 0.06, zb + 0.06, "clock_hand", 0.4, 0.5))
+    for x in (-W / 3, 0.0, W / 3):
+        parts.append(_box(x - 0.8, x + 0.8, top - 0.2, top + 2.2, -1.0, 1.0, "roof_tile", 0.5, 0.8))
+    return geo.merge(parts)
+
+
+def arc_triomphe(rng) -> Part:
+    """凱旋門のような, 大きな石の門. 門の中(近道)は横 ±4.7・高さ 15.5. 全体は横 ±9.4・高さ 24.5・奥行 ±3.5.
+    横 x が道を横切る向き. 当たり判定は layout.py の _arch(パリ)と同じ数字."""
+    hx_in, hx, hz, top_open, top = 4.69, 9.4, 3.5, 15.5, 24.5
+    band = 19.0                                     # 柱の上の帯の高さ
+    spring = top_open - hx_in                       # アーチの曲がり始め
+    parts = []
+    for sx in (-1, 1):
+        parts.append(_box(min(sx * hx_in, sx * hx), max(sx * hx_in, sx * hx), -1.5, band, -hz, hz, "wall_cream",
+                          0.5, 0.95))
+        # 柱の飾り(浮き彫りの板).
+        for zf in (-1, 1):
+            cx = sx * (hx_in + hx) / 2
+            parts.append(_window(cx, 8.5, 2.6, 5.0, zf * hz, zf, swatch="wall_base"))
+    # アーチの上の石(前と後ろの面, アーチの下の曲面).
+    seg = 12
+    for zf in (-1, 1):
+        for k in range(seg):
+            a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
+            p0 = (math.cos(a0) * hx_in, spring + math.sin(a0) * hx_in)
+            p1 = (math.cos(a1) * hx_in, spring + math.sin(a1) * hx_in)
+            parts.append(_quad((p0[0], p0[1], zf * hz), (p1[0], p1[1], zf * hz), (p1[0], band, zf * hz),
+                               (p0[0], band, zf * hz), "wall_cream", (0, 0, zf), 0.85))
+            parts.append(_quad((p0[0], p0[1], -hz), (p1[0], p1[1], -hz), (p1[0], p1[1], hz), (p0[0], p0[1], hz),
+                               "wall_base", (-(p0[0] + p1[0]), -(p0[1] + p1[1] - 2 * spring), 0), 0.55))
+    parts.append(_box(-hx, hx, band, band + 0.6, -hz - 0.3, hz + 0.3, "wall_base", 0.6, 0.8))
+    # 上の段(アティック)と, 上のふち.
+    parts.append(_box(-hx, hx, band + 0.6, top - 0.6, -hz, hz, "wall_cream", 0.6, 0.95))
+    parts.append(_box(-hx - 0.3, hx + 0.3, top - 0.6, top, -hz - 0.3, hz + 0.3, "wall_base", 0.6, 0.8))
+    for x in np.linspace(-hx + 1.2, hx - 1.2, 8):
+        for zf in (-1, 1):
+            parts.append(_window(float(x), band + 2.6, 0.8, 1.2, zf * hz, zf, swatch="wall_base"))
+    return geo.merge(parts)
+
+
+def eiffel_tower(rng) -> Part:
+    """エッフェル塔(高さ 240 m). 4 本の足 → 1 段目(58 m) → 2 段目(115 m) → 細い塔 → てっぺん."""
+    H = 240.0
+    parts = []
+    iron = "iron"
+    legs = [(sx, sz) for sx in (-1, 1) for sz in (-1, 1)]
+    # 足(下の部分): ゆるく曲がりながら内がわへ.
+    prof = [(0.0, 47.0, 5.0), (22.0, 36.0, 4.2), (44.0, 27.0, 3.6), (58.0, 22.0, 3.2)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof, prof[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    # 足のあいだの筋かい(ななめの鉄骨)と, 横のはり.
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0, _), (y1, r1, _) in zip(prof, prof[1:]):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.6, 0.55, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.6, 0.55, iron))
+        for y, r in ((22.0, 36.0), (44.0, 27.0)):
+            br.append(_beam((-r, y, r), (r, y, r), 0.7, 0.7, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
+    # 足のあいだの大きなアーチ(4 面).
+    for side in range(4):
+        ang = side * math.pi / 2
+        rot = geo.rot_y(ang)
+        pts = []
+        for k in range(13):
+            a = math.pi * k / 12
+            pts.append(np.array([math.cos(a) * 30.0, 22.0 + math.sin(a) * 24.0, 38.0]))
+        arch = [_beam(pts[k], pts[k + 1], 1.1, 1.1, iron) for k in range(12)]
+        parts.append(geo.transformed(geo.merge(arch), rot, (0, 0, 0)))
+    # 1 段目.
+    parts.append(_box(-27.0, 27.0, 57.0, 62.0, -27.0, 27.0, iron, 0.5, 0.8))
+    # 中の部分: 4 本の足が近づく + ななめの筋かい.
+    prof2 = [(62.0, 21.0, 2.8), (90.0, 15.0, 2.2), (115.0, 11.0, 1.8)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof2, prof2[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0), (y1, r1) in (((62.0, 21.0), (90.0, 15.0)), ((90.0, 15.0), (115.0, 11.0))):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.5, 0.5, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.5, 0.5, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
+    # 2 段目.
+    parts.append(_box(-14.0, 14.0, 115.0, 119.0, -14.0, 14.0, iron, 0.5, 0.8))
+    # 上の細い塔.
+    prof3 = [(119.0, 10.0, 1.4), (160.0, 6.5, 1.1), (200.0, 4.2, 0.9), (226.0, 3.0, 0.7)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof3, prof3[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0), (y1, r1) in zip([(p[0], p[1]) for p in prof3], [(p[0], p[1]) for p in prof3[1:]]):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.35, 0.3, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.35, 0.3, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
+    parts.append(_box(-4.5, 4.5, 226.0, 232.0, -4.5, 4.5, iron, 0.5, 0.85))
+    parts.append(_beam((0, 232.0, 0), (0, H, 0), 0.6, 0.15, iron))
+    return geo.merge(parts)
+
+
+BALLOON_COLORS = [("roof_tile", "meta_light"), ("house_blue", "clock_face"), ("sakura", "clock_face"),
+                  ("leaf_light", "meta_light")]
+
+
+def balloon(rng, style: int) -> Part:
+    """気球. 中心(当たり判定の球, 半径 2.0)が原点. しま模様の球と, 下のかご."""
+    a, b = BALLOON_COLORS[style % len(BALLOON_COLORS)]
+    v, t = geo.icosphere(2)
+    v = v * np.array([2.3, 2.6, 2.3])
+    v[:, 1] += np.where(v[:, 1] < 0, v[:, 1] * 0.25, 0.0)      # 下がすぼまる形
+    tv = v[t]
+    ang = np.arctan2(tv.mean(1)[:, 2], tv.mean(1)[:, 0])
+    stripe = (np.floor((ang + math.pi) / (2 * math.pi) * 10) % 2) == 0
+    parts = [_shaded(v, t[stripe], a, -3.2, 2.6, 0.45, 0.98, center=(0, 0, 0)),
+             _shaded(v, t[~stripe], b, -3.2, 2.6, 0.45, 0.98, center=(0, 0, 0))]
+    parts.append(_box(-0.45, 0.45, -4.6, -3.8, -0.45, 0.45, "chalet_wood", 0.5, 0.8))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            parts.append(_beam((sx * 0.4, -3.8, sz * 0.4), (sx * 0.9, -2.9, sz * 0.9), 0.03, 0.03, "clock_hand"))
+    return geo.merge(parts)
+
+
+def pagoda(rng) -> Part:
+    """五重塔(新倉山の忠霊塔のような). 朱色の柱と壁, 深い軒の黒っぽい屋根が 5 つ, てっぺんに相輪. 高さ約 34 m."""
+    parts = [_box(-6.0, 6.0, -1.5, 1.2, -6.0, 6.0, "stone_white", 0.5, 0.8)]
+    y = 1.2
+    for k in range(5):
+        w = 4.2 - k * 0.42                          # 階の半分の幅
+        hgt = 4.0 if k == 0 else 3.2
+        parts.append(_box(-w, w, y, y + hgt, -w, w, "vermilion", 0.45, 0.85))
+        for side in (-1, 1):
+            parts.append(_window(0.0, y + hgt * 0.45, w * 0.7, hgt * 0.55, side * w, side, swatch="door"))
+            parts.append(_window_x(0.0, y + hgt * 0.45, w * 0.7, hgt * 0.55, side * w, side, swatch="door"))
+        # 屋根: 深い軒(四すみが少し上がる).
+        ro = w + 2.3
+        ry = y + hgt
+        v = [(-ro, ry - 0.2, ro), (ro, ry - 0.2, ro), (ro, ry - 0.2, -ro), (-ro, ry - 0.2, -ro),
+             (-w * 0.55, ry + 1.5, w * 0.55), (w * 0.55, ry + 1.5, w * 0.55), (w * 0.55, ry + 1.5, -w * 0.55),
+             (-w * 0.55, ry + 1.5, -w * 0.55)]
+        v = [(a, b + (0.45 if abs(a) > w and abs(c) > w else 0.0), c) for a, b, c in v]
+        t = [(0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (4, 5, 6), (4, 6, 7)]
+        parts.append(_shaded(v, t, "roof_copper", ry - 0.2, ry + 1.5, 0.4, 0.8, center=(0, ry - 2.0, 0)))
+        parts.append(_shaded([v[0], v[1], v[2], v[3]], [(0, 1, 2), (0, 2, 3)], "vermilion", ry - 1, ry, 0.35, 0.35,
+                             center=(0, ry + 1.0, 0)))
+        y = ry + 1.5
+    # 相輪(てっぺんの金の飾り).
+    parts.append(_beam((0, y, 0), (0, y + 7.5, 0), 0.35, 0.2, "acacia_gold"))
+    for k in range(6):
+        parts.append(_box(-0.6, 0.6, y + 1.0 + k * 0.9, y + 1.15 + k * 0.9, -0.6, 0.6, "acacia_gold", 0.6, 0.9))
+    return geo.merge(parts)
+
+
+def golden_gate(rng) -> Part:
+    """ゴールデンゲートブリッジのような赤い吊り橋(横 x が橋の向き. 原点は道の中心の水面).
+    塔は x = ±58(高さ 84), 橋げたは高さ 27〜31・奥行 ±8, 左はし -250・右はし +470."""
+    import goldengate as gg
+    parts = []
+    o = "gg_orange"
+    y0, y1 = gg.DECK
+    x0, x1 = gg.SPAN
+    # 橋げた(上は道路, 横は赤いはり, 下はトラス).
+    parts.append(_box(x0, x1, y1 - 0.4, y1, -gg.DECK_HALF, gg.DECK_HALF, "asphalt", 0.5, 0.7))
+    parts.append(_box(x0, x1, y0, y1 - 0.4, -gg.DECK_HALF, -gg.DECK_HALF + 0.6, o, 0.45, 0.8))
+    parts.append(_box(x0, x1, y0, y1 - 0.4, gg.DECK_HALF - 0.6, gg.DECK_HALF, o, 0.45, 0.8))
+    parts.append(_box(x0, x1, y0, y0 + 0.4, -gg.DECK_HALF, gg.DECK_HALF, o, 0.4, 0.6))
+    for x in range(int(x0), int(x1), 8):
+        for zs in (-1, 1):
+            z = zs * (gg.DECK_HALF - 0.3)
+            parts.append(_beam((x, y0, z), (x + 8, y1 - 0.4, z), 0.12, 0.12, o, 0.35, 0.6))
+    for zs in (-1, 1):                                     # 手すり
+        z = zs * (gg.DECK_HALF + 0.05)
+        parts.append(_box(x0, x1, y1, y1 + 1.1, z - 0.05, z + 0.05, o, 0.6, 0.8))
+    # 2 本の塔(足が 2 本. 横の門形のはりが 4 段).
+    for tx in (-gg.TOWER_X, gg.TOWER_X):
+        for zs in (-1, 1):
+            z = zs * (gg.DECK_HALF + 1.6)
+            parts.append(_beam((tx, -6.0, z), (tx, gg.TOWER_TOP, z), 2.6, 1.9, o, 0.4, 0.9))
+        for yb in (y1 + 6.0, 50.0, 66.0, gg.TOWER_TOP - 3.0):
+            parts.append(_box(tx - 1.6, tx + 1.6, yb - 1.4, yb + 1.4, -gg.DECK_HALF - 1.6, gg.DECK_HALF + 1.6, o,
+                              0.45, 0.85))
+        parts.append(_box(tx - 4.0, tx + 4.0, -6.0, 2.0, -gg.DECK_HALF - 5.0, gg.DECK_HALF + 5.0, "rock", 0.4, 0.7))
+    # 太い主ケーブル(まん中は下がる)と, たてのつり下げケーブル.
+    def cable_y(x):
+        if -gg.TOWER_X <= x <= gg.TOWER_X:
+            u = x / gg.TOWER_X
+            return y1 + 2.5 + (gg.TOWER_TOP - 2.0 - y1 - 2.5) * u * u
+        end = x0 if x < 0 else x1
+        tx = -gg.TOWER_X if x < 0 else gg.TOWER_X
+        u = (x - end) / (tx - end)
+        return y1 + 1.0 + (gg.TOWER_TOP - 2.0 - y1 - 1.0) * u ** 1.6
+    xs = list(range(int(x0), int(x1) + 1, 6))
+    for zs in (-1, 1):
+        z = zs * (gg.DECK_HALF + 1.6)
+        for xa, xb in zip(xs, xs[1:]):
+            parts.append(_beam((xa, cable_y(xa), z), (xb, cable_y(xb), z), 0.45, 0.45, o, 0.5, 0.8))
+        for x in xs[1:-1:2]:
+            if cable_y(x) - y1 > 1.5:
+                parts.append(_beam((x, y1, z), (x, cable_y(x), z), 0.07, 0.07, o, 0.5, 0.7))
+    return geo.merge(parts)
+
+
+def hoodoo(rng) -> Part:
+    """グランドキャニオンの岩の塔(フードゥー): 地層の色の帯をかさねた, ごつごつの柱. 上に平らな帽子の岩.
+    当たり判定は氷の柱と同じ(半径 2.0・高さ 26)."""
+    parts = []
+    y = -1.0
+    bands = [("canyon_dark", 5.0, 2.6), ("canyon_red", 6.0, 2.3), ("canyon_cream", 3.0, 2.0), ("canyon_red", 5.0, 1.9),
+             ("canyon_dark", 3.0, 1.6), ("canyon_red", 4.0, 1.5)]
+    for sw, hgt, r in bands:
+        v, t = geo.cylinder(7, 2, r * (1 + (rng.random() - 0.5) * 0.15), r * 0.92, hgt)
+        v[:, 0] += (rng.random(len(v)) - 0.5) * 0.4
+        v[:, 2] += (rng.random(len(v)) - 0.5) * 0.4
+        v[:, 1] += y
+        parts.append(_faceted(v, t, sw, y + hgt, base=y))
+        y += hgt
+    cv, ct = capped_cylinder(7, 1, 2.7, 2.4, 1.6)
+    cv[:, 1] += y
+    parts.append(_faceted(cv, ct, "canyon_cream", y + 1.6, base=y))
+    return geo.merge(parts)
+
+
+def tree_meta(rng) -> Part:
+    """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
+    h = 13.0 + rng.random() * 3.0
+    parts = [trunk(h * 0.35, 0.35, 0.25, "trunk")]
+    centers, radii = [], []
+    for k in range(7):
+        f = k / 6
+        centers.append((0, h * (0.25 + 0.68 * f), 0))
+        radii.append(2.6 * (1 - f * 0.82) + 0.3)
+    parts.append(blob_cluster(rng, centers, radii, "meta", (0, h * 0.4, 0), noise_amp=0.18, squash=1.15))
+    return geo.merge(parts)
+
+
+def clock_tower(rng) -> Part:
+    """時計台. 本体は横 60・奥行 16・軒 10.5・棟 15.2. まん中の塔は 9 m 角で, 高さ 25 m, 屋根の先 31.5 m.
+    時計は塔の 4 面の, 地面から 20 m(まん中)."""
+    W, D, eave, ridge = 60.0, 16.0, 10.5, 15.2
+    parts = _hall_body(rng, W, D, eave, ridge, floors=2, portico_at=0.0, spacing=3.9, big_entrance=True)
+    s = 4.5
+    top = 25.0
+    parts.append(_box(-s, s, 1.0, top, -s, s, "wall_cream", 0.55, 0.98))
+    parts.append(_box(-s - 0.35, s + 0.35, top - 0.6, top, -s - 0.35, s + 0.35, "wall_base", 0.6, 0.8))
+    parts.append(_box(-s - 0.25, s + 0.25, 16.0, 16.5, -s - 0.25, s + 0.25, "wall_base", 0.6, 0.8))
+    # 塔の上の屋根(四角すい)と, てっぺんの飾り.
+    hr = _hip_roof(2 * s, 2 * s, top, 31.5, 0.7)
+    parts.append(hr)
+    fv, ft = geo.cylinder(6, 1, 0.18, 0.05, 2.0)
+    parts.append(_shaded(fv + np.array([0, 31.4, 0]), ft, "clock_hand", 31.4, 33.4, 0.4, 0.6))
+    # 時計(4 面) と, 鐘のところのアーチの窓.
+    cy, cr = 20.0, 2.3
+    for ang in (0.0, math.pi / 2, math.pi, -math.pi / 2):
+        face = []
+        seg = 16
+        ring = [(math.cos(2 * math.pi * k / seg) * cr, cy + math.sin(2 * math.pi * k / seg) * cr, s + 0.06)
+                for k in range(seg)]
+        v = np.array([(0, cy, s + 0.06)] + ring, float)
+        t = np.array([(0, k + 1, (k + 1) % seg + 1) for k in range(seg)])
+        face.append(_shaded(v, t, "clock_face", 0, 1, 0.9, 0.9, center=(0, cy, s - 1)))
+        # ふち(濃い色の輪)
+        rim = []
+        for k in range(seg):
+            a0, a1 = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
+            r0, r1 = cr, cr + 0.3
+            rim.append(_quad((math.cos(a0) * r0, cy + math.sin(a0) * r0, s + 0.07),
+                             (math.cos(a1) * r0, cy + math.sin(a1) * r0, s + 0.07),
+                             (math.cos(a1) * r1, cy + math.sin(a1) * r1, s + 0.07),
+                             (math.cos(a0) * r1, cy + math.sin(a0) * r1, s + 0.07), "clock_hand", (0, 0, 1), 0.5))
+        face += rim
+        # 針(10 時 10 分).
+        for length, width, angle in ((1.3, 0.22, math.radians(150)), (1.9, 0.14, math.radians(30))):
+            dx, dy = math.cos(angle), math.sin(angle)
+            nx, ny = -dy * width / 2, dx * width / 2
+            face.append(_quad((nx, cy + ny, s + 0.1), (-nx, cy - ny, s + 0.1),
+                              (dx * length - nx, cy + dy * length - ny, s + 0.1),
+                              (dx * length + nx, cy + dy * length + ny, s + 0.1), "clock_hand", (0, 0, 1), 0.5))
+        face.append(_window(0.0, 23.0, 1.6, 1.4, s, 1, arch=True))
+        face.append(_window(0.0, 13.0, 1.6, 2.4, s, 1, arch=True))
+        parts.append(geo.transformed(geo.merge(face), geo.rot_y(ang), (0, 0, 0)))
+    return geo.merge(parts)
+
+
+HOUSE_STYLES = [("house_white", "roof_gray"), ("house_beige", "roof_brown"), ("house_pink", "roof_gray"),
+                ("house_blue", "roof_blue")]
+
+
+def house(rng, style: int) -> Part:
+    """住宅地の家(2 階建て). 横 9・奥行 8・軒 5.4・棟 7.8. 正面は +z."""
+    wall, roof = HOUSE_STYLES[style % len(HOUSE_STYLES)]
+    W, D, eave, ridge = 9.0, 8.0, 5.4, 7.8
+    parts = [_box(-W / 2, W / 2, -1.2, eave, -D / 2, D / 2, wall, 0.55, 0.95),
+             _gable_roof(W, D, eave, ridge, 0.5, roof, wall)]
+    for cx in (-2.2, 2.2):
+        parts.append(_window(cx, 4.1, 1.3, 1.1, D / 2, 1))
+        parts.append(_window(cx, 4.1, 1.3, 1.1, -D / 2, -1))
+    parts.append(_window(-2.2, 1.5, 1.6, 1.3, D / 2, 1))
+    parts.append(_window(2.0, 1.1, 1.0, 2.0, D / 2, 1, swatch="door"))
+    for side in (-1, 1):
+        parts.append(_window_x(0.0, 3.9, 1.0, 1.0, side * W / 2, side))
+    return geo.merge(parts)
+
+
 def make_prop(name: str, rng, snowy: bool = False) -> Part:
     if name == "TreeSakura":
         return tree_sakura(rng)
@@ -534,6 +1378,38 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
              "IceBlock": ice_block, "LogPile": log_pile, "RockLime": rock_lime, "GrassTuft": grass_tuft}
     if name in extra:
         return extra[name](rng)
+    if name == "CampusHallLong":
+        return campus_hall(rng, "long")
+    if name == "CampusHallShort":
+        return campus_hall(rng, "short")
+    if name == "TreeMeta":
+        return tree_meta(rng)
+    if name == "Chalet":
+        return chalet(rng)
+    if name == "Hoodoo":
+        return hoodoo(rng)
+    if name == "GoldenGate":
+        return golden_gate(rng)
+    if name == "Pagoda":
+        return pagoda(rng)
+    if name == "Haussmann":
+        return haussmann(rng)
+    if name == "ArcTriomphe":
+        return arc_triomphe(rng)
+    if name == "EiffelTower":
+        return eiffel_tower(rng)
+    if name == "Balloon":
+        balloon.counter = getattr(balloon, "counter", -1) + 1
+        return balloon(rng, balloon.counter)
+    if name == "ClassroomWing":
+        return classroom_wing(rng)
+    if name == "CourtyardWing":
+        return campus_hall(rng, "low")
+    if name == "ClockTower":
+        return clock_tower(rng)
+    if name == "House":
+        house.counter = getattr(house, "counter", -1) + 1
+        return house(rng, house.counter)
     if name == "RockSavanna":
         return rock(rng, "savanna_rock")
     if name == "RockPurple":
@@ -569,9 +1445,26 @@ PROP_INFO = {
     "RockSavanna": dict(shadow=1.6, spacing=18.0, height=1.5),
     "RockPurple": dict(shadow=1.6, spacing=16.0, height=1.5),
     "RockIce": dict(shadow=1.6, spacing=16.0, height=1.5),
+    "CampusHallLong": dict(shadow=0.0, spacing=999.0, height=16.2),
+    "CampusHallShort": dict(shadow=0.0, spacing=999.0, height=19.4),
+    "TreeMeta": dict(shadow=2.4, spacing=999.0, height=14.0),
+    "ClassroomWing": dict(shadow=0.0, spacing=999.0, height=19.4),
+    "Chalet": dict(shadow=4.0, spacing=36.0, height=10.0),
+    "Haussmann": dict(shadow=0.0, spacing=999.0, height=24.0),
+    "Pagoda": dict(shadow=0.0, spacing=999.0, height=34.0),
+    "GoldenGate": dict(shadow=0.0, spacing=999.0, height=84.0),
+    "Hoodoo": dict(shadow=0.0, spacing=999.0, height=27.0),
+    "ArcTriomphe": dict(shadow=0.0, spacing=999.0, height=24.5),
+    "EiffelTower": dict(shadow=0.0, spacing=999.0, height=240.0),
+    "Balloon": dict(shadow=0.0, spacing=999.0, height=5.0),
+    "CourtyardWing": dict(shadow=0.0, spacing=999.0, height=10.2),
+    "ClockTower": dict(shadow=0.0, spacing=999.0, height=31.5),
+    "House": dict(shadow=0.0, spacing=999.0, height=7.8),
 }
 
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
-PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike"}
+PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
+                "House", "TreeMeta", "ClassroomWing", "CourtyardWing", "Haussmann", "ArcTriomphe", "EiffelTower",
+                "Balloon", "Pagoda", "GoldenGate", "Hoodoo"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}

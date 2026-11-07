@@ -27,6 +27,10 @@ SECTIONS = [
     ("砂漠と魔法のランプ", 71.5, 90.9, False, 0.0, "ランプが…!"),
     ("帰り道", 90.9, 110.9, True, 0.5, "おうちへ帰ろう"),
 ]
+# 画面の右上に出す「いまいる場所」.
+PLACES = {"ニューヨーク": "アメリカ・ニューヨーク", "滝": "アイスランドの滝", "ヴェネツィア": "イタリア・ヴェネツィア",
+          "ドバイ": "アラブ首長国連邦・ドバイ", "香港": "中国・香港", "ピラミッド": "エジプト・ギザ",
+          "砂漠と魔法のランプ": "アラビアの砂漠", "帰り道": "日本・西宮(関学)"}
 DURATION = 118.9   # 1:50.9 + スペシャルサンクス 8 秒
 
 targets = []
@@ -80,7 +84,8 @@ for k in range(6):
 data = dict(
     id="soarin", title="世界をめぐる空の旅", subtitle="ソアリンの映像の中を飛ぶ",
     video="Soarin", videoExt="mp4", duration=DURATION,
-    sections=[dict(title=n, start=a, end=b, playable=p, clearRatio=c, hint=h) for n, a, b, p, c, h in SECTIONS],
+    sections=[dict(title=n, start=a, end=b, playable=p, clearRatio=c, hint=h, place=PLACES.get(n))
+              for n, a, b, p, c, h in SECTIONS],
     targets=sorted(targets, key=lambda d: d["t"]),
 )
 with open(OUT, "w", encoding="utf-8") as f:

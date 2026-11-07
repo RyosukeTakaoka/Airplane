@@ -154,6 +154,9 @@ struct VideoHUD: View {
                 .background(RoundedRectangle(cornerRadius: 14).fill(Theme.paper.opacity(0.95)))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.ink, lineWidth: 2.5))
                 Spacer()
+                if let place = hud.place {
+                    LocationTag(place: place).padding(.trailing, 88)
+                }
             }
             Spacer()
             HStack {

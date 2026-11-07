@@ -26,7 +26,8 @@ final class CourseBalanceTests: XCTestCase {
             XCTAssertEqual(sections.count, s.sections.count, id)
             for r in sections {
                 XCTAssertGreaterThan(r.ringTotal, 2, "\(id) section \(r.index)")
-                XCTAssertGreaterThan(r.time, 25, "\(id) section \(r.index)")
+                // ワールド 1(関学)は, 教室を出て すぐ次へ行く短いワールド.
+                XCTAssertGreaterThan(r.time, world.data.length < 2500 ? 12 : 25, "\(id) section \(r.index)")
                 XCTAssertLessThan(r.time, 100, "\(id) section \(r.index)")
             }
             XCTAssertLessThan(s.score.total, ScoreBreakdown.maximumPossible(
