@@ -201,6 +201,9 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
         return w & (dome | canyon | in_camp & (d > 45.0))
     if name.startswith("Rock"):
         return ok & (slope < 1.3)
+    if name == "Chalet":
+        # 山小屋: 川から少し上の, ゆるい斜面. 道(飛ぶところ)からは, はなす.
+        return ok & (slope < 0.45) & (rel > 1.5) & (d > 14.0)
     if name == "Bush":
         w = ok & (slope < 0.5)
         return w
@@ -229,7 +232,7 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     return w
 
 
-MAX_PER_CHUNK = {"Bush": 40, "RockA": 16, "RockB": 16, "GrassTuft": 90, "LanternGround": 10, "IceBlock": 10,
+MAX_PER_CHUNK = {"Chalet": 7, "Bush": 40, "RockA": 16, "RockB": 16, "GrassTuft": 90, "LanternGround": 10, "IceBlock": 10,
                  "LogPile": 6, "default": 55}
 
 

@@ -90,6 +90,11 @@ SwiftUI(Features)                     RealityKit(Rendering)
 
 ![教室のスタート](images/courses/countryside_classroom.jpg)
 
+### 9: マッターホルン
+- `course_defs.py` の `features["landmark"] = "matterhorn"` で, `terrain.py` の `_matterhorn()` が
+  谷のずっと先(ゴールの向こう)に, 4 つのするどい稜線と曲がったてっぺんの山を立てる. 黒っぽい岩に雪のすじを塗る
+- 谷には山小屋(`Chalet`: 白い石の 1 階・黒い木の 2・3 階・ベランダの赤い花). 霧はうすくして, 山が遠くから見える
+
 ## 高すぎる所を飛べないようにする(道すじ・天井・高さの自動)
 
 - **道すじ** `CourseWorld.lane`: スタート・輪・ゲート・ゴールの高さを z の順につないだ線. `laneHeight(z:)` でなめらかに読む

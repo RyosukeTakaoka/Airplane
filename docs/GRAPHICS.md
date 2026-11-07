@@ -52,7 +52,7 @@ RealityKit(アプリ): 高さマップから地形を組み立て, 小物を区�
 | | |
 |---|---|
 | ![関学の空](images/courses/countryside.jpg) | ![あおい海辺](images/courses/coast.jpg) |
-| ![雪山の谷](images/courses/valley.jpg) | ![夕焼けの草原](images/courses/sunset.jpg) |
+| ![マッターホルン](images/courses/valley.jpg) | ![夕焼けの草原](images/courses/sunset.jpg) |
 | ![雲の上](images/courses/clouds.jpg) | |
 
 上の画像はすべて, ゲームの追いかけカメラと同じ位置・画角(縦 約 41°)から描いた静止飛行シーン.

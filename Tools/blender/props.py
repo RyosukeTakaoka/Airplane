@@ -88,6 +88,10 @@ SWATCHES = [
     ("curtain", (0.88, 0.80, 0.64)),
     ("desk_top", (0.82, 0.68, 0.48)),
     ("steel", (0.56, 0.58, 0.62)),
+    # アルプスの山小屋(マッターホルン).
+    ("chalet_wood", (0.44, 0.29, 0.19)),
+    ("stone_white", (0.90, 0.89, 0.86)),
+    ("roof_slate", (0.42, 0.42, 0.45)),
 ]
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
@@ -877,6 +881,27 @@ def classroom_wing(rng) -> Part:
     return geo.merge(parts)
 
 
+def chalet(rng) -> Part:
+    """アルプスの山小屋(ツェルマット): 白い石の 1 階, 黒っぽい木の 2・3 階, 軒の深い屋根, ベランダと花."""
+    W, D = 9.0 + rng.random() * 3.0, 8.0 + rng.random() * 1.5
+    e = 7.6
+    ridge = e + 2.6
+    parts = [_box(-W / 2, W / 2, -1.5, 2.8, -D / 2, D / 2, "stone_white", 0.5, 0.9),
+             _box(-W / 2, W / 2, 2.8, e, -D / 2, D / 2, "chalet_wood", 0.45, 0.85)]
+    roof = _gable_roof(W, D, e, ridge, 1.4, "roof_slate", "chalet_wood")
+    parts.append(geo.transformed(roof, geo.rot_y(math.pi / 2), (0, 0, 0)) if rng.random() < 0.5 else roof)
+    for y in (3.9, 6.2):
+        for x in np.linspace(-W / 2 + 1.6, W / 2 - 1.6, 3):
+            parts.append(_window(float(x), y, 1.1, 1.1, D / 2, 1))
+            parts.append(_window(float(x), y, 1.1, 1.1, -D / 2, -1))
+        # ベランダ(手すり)と, 赤い花の箱.
+        parts.append(_box(-W / 2 + 0.3, W / 2 - 0.3, y - 1.1, y - 0.95, D / 2, D / 2 + 1.1, "chalet_wood", 0.5, 0.7))
+        parts.append(_box(-W / 2 + 0.3, W / 2 - 0.3, y - 0.95, y - 0.3, D / 2 + 1.0, D / 2 + 1.1, "chalet_wood", 0.4, 0.6))
+        parts.append(_box(-W / 2 + 0.5, W / 2 - 0.5, y - 0.3, y - 0.05, D / 2 + 0.95, D / 2 + 1.2, "roof_tile", 0.7, 0.9))
+    parts.append(_window(0.0, 1.2, 1.2, 2.0, D / 2, 1, swatch="door"))
+    return geo.merge(parts)
+
+
 def tree_meta(rng) -> Part:
     """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
     h = 13.0 + rng.random() * 3.0
@@ -988,6 +1013,8 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return campus_hall(rng, "short")
     if name == "TreeMeta":
         return tree_meta(rng)
+    if name == "Chalet":
+        return chalet(rng)
     if name == "ClassroomWing":
         return classroom_wing(rng)
     if name == "CourtyardWing":
@@ -1036,6 +1063,7 @@ PROP_INFO = {
     "CampusHallShort": dict(shadow=0.0, spacing=999.0, height=19.4),
     "TreeMeta": dict(shadow=2.4, spacing=999.0, height=14.0),
     "ClassroomWing": dict(shadow=0.0, spacing=999.0, height=19.4),
+    "Chalet": dict(shadow=4.0, spacing=36.0, height=10.0),
     "CourtyardWing": dict(shadow=0.0, spacing=999.0, height=10.2),
     "ClockTower": dict(shadow=0.0, spacing=999.0, height=31.5),
     "House": dict(shadow=0.0, spacing=999.0, height=7.8),

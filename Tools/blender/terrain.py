@@ -127,6 +127,34 @@ class Terrain:
         """(地面の高さ, 水面の高さ) を返す. 水が無いところの水面は -1000."""
         x = np.asarray(x, float)
         z = np.asarray(z, float)
+        h, w = self._height_base(x, z)
+        if self.c.features.get("landmark") == "matterhorn":
+            h = np.maximum(h, self._matterhorn(x, z))
+        return h, w
+
+    def _matterhorn(self, x, z):
+        """マッターホルン: 4 つの稜線をもつ, とがった山. てっぺんは少し東(右)へ曲がる.
+        谷のずっと先(ゴールの向こう)に立ち, スタートから見える."""
+        cx, cz, R, H = 230.0, -4350.0, 640.0, 1600.0
+        base = float(self.base_level(np.array([-3300.0]))[0]) - 20.0
+        x = np.asarray(x, float)
+        z = np.asarray(z, float)
+        t = np.zeros(np.broadcast(x, z).shape)
+        a = math.radians(24.0)
+        for _ in range(3):
+            # 上へ行くほど中心がずれる(てっぺんの「かぎ」).
+            ox, oz = cx + 210.0 * t ** 2.5, cz + 70.0 * t ** 2.5
+            u = (x - ox) * math.cos(a) - (z - oz) * math.sin(a)
+            v = (x - ox) * math.sin(a) + (z - oz) * math.cos(a)
+            r = (np.abs(u) ** 1.7 + np.abs(v * 1.1) ** 1.7) ** (1 / 1.7)     # 4 つのするどい稜線
+            t = np.clip(1.0 - r / R, 0.0, 1.0)
+        rough = (self.noise(self.n_mid, x, z, 140.0) - 0.5) * 60.0 * np.sin(math.pi * np.clip(t, 0, 1))
+        h = base + H * t ** 1.05 + rough
+        return np.where(t > 0, h, -1000.0)
+
+    def _height_base(self, x, z):
+        x = np.asarray(x, float)
+        z = np.asarray(z, float)
         kind = self.c.kind
         if kind == "campus":
             return self._campus(x, z)
@@ -413,6 +441,16 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
 
     if c.kind == "campus":
         out = campus.paint_overlay(out, X, Z, H, col, n_fine, n_mid, detail)
+    if c.features.get("landmark") == "matterhorn":
+        # マッターホルン: 黒っぽい岩の面に, ゆるいところだけ雪のすじ. 稜線は白い.
+        horn = terrain._matterhorn(X, Z)
+        on = (horn >= H - 0.5)[..., None].astype(float)
+        dark = lin((0.30, 0.29, 0.30))[None, None, :] * (0.85 + n_mid[..., None] * 0.3)
+        streak = common.smoothstep(2.6, 1.9, slope + (n_mid - 0.5) * 1.8 + (n_fine - 0.5) * 0.8)[..., None]
+        high = common.smoothstep(300.0, 900.0, H - terrain.base_level(Z))[..., None]
+        snow = lin((0.95, 0.97, 1.0))[None, None, :]
+        horn_col = dark * (1 - streak * (0.5 + 0.5 * high)) + snow * streak * (0.5 + 0.5 * high)
+        out = out * (1 - on) + horn_col * on
 
     # 雲の影(ゆっくり大きなまだら).
     cs = common.smoothstep(0.62, 0.74, terrain.noise(terrain.n_big, X + 3000, Z, 420.0))[..., None]
