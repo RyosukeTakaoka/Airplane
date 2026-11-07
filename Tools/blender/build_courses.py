@@ -309,7 +309,7 @@ def campus_props(terrain: Terrain, seed: int, z_max: float, z_min: float):
     if seed not in _CAMPUS_CACHE:
         rng = np.random.default_rng(seed)
         items = []
-        for b in campus.buildings() + [campus.tower()]:
+        for b in campus.buildings() + [campus.tower(), campus.classroom(), campus.courtyard()]:
             dims = props.PROP_INFO[b["name"]]
             items.append((b["name"], b["variant"], b["x"], b["z"], b["yaw"], 1.0, b.get("sy", 1.0), 1.0,
                           ("box", b["W"], b["D"], dims["height"])))

@@ -25,7 +25,7 @@ ASSETS = os.path.join(REPO, "PaperPlane", "Assets.xcassets")
 WORK = os.path.join(REPO, "Tools", "blender", "build", "asset_renders")
 
 # (じゅうたんの柄, 何番目のリングの手前から描くか)
-COURSE_VIEWS = {"countryside": ("akane", 2), "sunset": ("akane", 4), "jungle": ("akane", 6),
+COURSE_VIEWS = {"countryside": ("akane", 9), "sunset": ("akane", 4), "jungle": ("akane", 6),
                 "nightforest": ("kogane", 5), "coast": ("ruri", 3), "savanna": ("akane", 18),
                 "snowhills": ("akane", 4), "stonemeadow": ("ruri", 20), "valley": ("akane", 2),
                 "icecanyon": ("ruri", 14), "clouds": ("kogane", 2)}

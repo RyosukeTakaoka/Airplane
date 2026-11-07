@@ -40,7 +40,8 @@ final class CourseDataTests: XCTestCase {
             let d = world.data
             XCTAssertEqual(d.id, id)
             XCTAssertGreaterThan(d.rings.count, 15, id)
-            XCTAssertGreaterThanOrEqual(d.chunks.count, 10, id)
+            // 地形の区画(256 m ごと)が, ワールドの長さぶんある(関学は短い).
+            XCTAssertGreaterThanOrEqual(Float(d.chunks.count) * 256, d.length, id)
             XCTAssertEqual(d.sectionList.count, 3, id)
             // スタート地点は地面より十分上.
             let start = vec(d.start.p)

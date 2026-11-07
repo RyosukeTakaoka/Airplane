@@ -80,6 +80,14 @@ SWATCHES = [
     ("house_blue", (0.78, 0.84, 0.90)),
     ("meta", (0.62, 0.66, 0.30)),
     ("meta_light", (0.76, 0.74, 0.36)),
+    # スタートの教室.
+    ("floor_wood", (0.64, 0.48, 0.32)),
+    ("ceiling", (0.96, 0.96, 0.94)),
+    ("classroom_wall", (0.92, 0.90, 0.86)),
+    ("blackboard", (0.18, 0.32, 0.26)),
+    ("curtain", (0.88, 0.80, 0.64)),
+    ("desk_top", (0.82, 0.68, 0.48)),
+    ("steel", (0.56, 0.58, 0.62)),
 ]
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
@@ -762,6 +770,8 @@ def campus_hall(rng, kind: str) -> Part:
     "short": 横 60・奥行 15・4 階(軒 15.6・棟 19.4)・切り妻 + ミッション風の妻壁(高等部)."""
     if kind == "long":
         W, D, eave, ridge, floors, roof = 100.0, 14.0, 12.6, 16.2, 3, "hip"
+    elif kind == "low":
+        W, D, eave, ridge, floors, roof = 60.0, 14.0, 7.4, 10.2, 2, "hip"
     else:
         W, D, eave, ridge, floors, roof = 60.0, 15.0, 15.6, 19.4, 4, "gable"
     at = float(rng.choice([0.0, -W / 4, W / 4]))
@@ -773,6 +783,97 @@ def campus_hall(rng, kind: str) -> Part:
         parts.append(_box(bx - 1.4, bx + 1.4, ridge - 1.0, ridge + 3.2, -1.4, 1.4, "wall_cream", 0.6, 0.95))
         parts.append(_window(bx, ridge + 1.6, 1.0, 1.4, 1.4, 1, arch=True))
         parts.append(geo.transformed(_hip_roof(2.8, 2.8, ridge + 3.2, ridge + 4.6, 0.35), np.eye(3), (bx, 0, 0)))
+    return geo.merge(parts)
+
+
+def _inner_quad(p0, p1, p2, p3, swatch, normal, shade=0.6) -> Part:
+    return _quad(p0, p1, p2, p3, swatch, normal, shade)
+
+
+def classroom_wing(rng) -> Part:
+    """スタートの教室がある校舎(高等部・4 階建て). 横 50・奥行 15・軒 15.6・棟 19.4. 正面は +z.
+    3 階に教室(横 ±6.3・床 8.0・天井 12.6). 正面の壁に大きな窓(横 ±2.8・床から 0.6〜3.9)があき, そこから外へ.
+    当たり判定は campus.py の boxes() と同じ数字."""
+    W, D, eave, ridge = 50.0, 15.0, 15.6, 19.4
+    fl, ce, hx = 8.0, 12.6, 6.3
+    wx, wy0, wy1 = 2.8, fl + 0.6, fl + 3.9
+    zf = D / 2
+    parts = [
+        _box(-W / 2 - 0.3, W / 2 + 0.3, -1.5, 1.0, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.4, 0.7),
+        _box(-W / 2 - 0.25, W / 2 + 0.25, eave - 0.55, eave, -D / 2 - 0.25, D / 2 + 0.25, "wall_base", 0.6, 0.8),
+        _gable_roof(W, D, eave, ridge, 0.6, "roof_tile", "wall_cream"),
+    ]
+    parts += _tile_strips_gable(W / 2 + 0.6, D / 2 + 0.6, eave, ridge)
+    for side in (-1, 1):
+        parts.append(_mission_gable(D, eave, ridge, side * W / 2, side))
+    # 外の壁: 裏・左右は箱の面. 正面は窓の穴をあけて 4 枚.
+    body = _box(-W / 2, W / 2, 1.0, eave, -D / 2, D / 2, "wall_cream", 0.5, 0.95)
+    keep = np.ones(len(body.t) // 1, bool)
+    tri_z = body.v[body.t].mean(axis=1)[:, 2]
+    keep = tri_z < zf - 0.01
+    parts.append(Part(body.v, body.t[keep], body.n, body.uv))
+    n_out = (0, 0, 1)
+    for a, b in (((-W / 2, 1.0), (-wx, eave)), ((wx, 1.0), (W / 2, eave)), ((-wx, 1.0), (wx, wy0)),
+                 ((-wx, wy1), (wx, eave))):
+        parts.append(_quad((a[0], a[1], zf), (b[0], a[1], zf), (b[0], b[1], zf), (a[0], b[1], zf), "wall_cream",
+                           n_out, 0.85))
+    # 外の窓(4 階ぶん). 教室のところはあけておく.
+    fh = (eave - 1.6) / 4
+    for f in range(4):
+        cy = 1.0 + fh * (f + 0.5)
+        for x in np.arange(-W / 2 + 3.0, W / 2 - 2.0, 3.4):
+            if abs(x) < hx + 0.8 and abs(cy - (fl + 2.2)) < 2.5:
+                continue
+            parts.append(_window(float(x), cy, 1.5, fh * 0.55, zf, 1, arch=f == 0))
+            parts.append(_window(float(x), cy, 1.5, fh * 0.55, -D / 2, -1, arch=f == 0))
+    # 教室の中(内向きの面).
+    zi = zf - 0.3                                   # 正面の壁の内がわ
+    zb = -D / 2 + 0.3
+    parts.append(_inner_quad((-hx, fl, zb), (hx, fl, zb), (hx, fl, zi), (-hx, fl, zi), "floor_wood", (0, 1, 0), 0.55))
+    parts.append(_inner_quad((-hx, ce, zb), (hx, ce, zb), (hx, ce, zi), (-hx, ce, zi), "ceiling", (0, -1, 0), 0.8))
+    for sx in (-1, 1):
+        x = sx * hx
+        parts.append(_inner_quad((x, fl, zb), (x, ce, zb), (x, ce, zi), (x, fl, zi), "classroom_wall", (-sx, 0, 0), 0.8))
+        parts.append(_inner_quad((x - sx * 0.02, fl, zb), (x - sx * 0.02, fl + 1.0, zb), (x - sx * 0.02, fl + 1.0, zi),
+                                 (x - sx * 0.02, fl, zi), "wall_base", (-sx, 0, 0), 0.75))
+    parts.append(_inner_quad((-hx, fl, zb), (hx, fl, zb), (hx, ce, zb), (-hx, ce, zb), "classroom_wall", (0, 0, 1), 0.8))
+    parts.append(_inner_quad((-3.6, fl + 1.0, zb + 0.03), (3.6, fl + 1.0, zb + 0.03), (3.6, fl + 2.4, zb + 0.03),
+                             (-3.6, fl + 2.4, zb + 0.03), "blackboard", (0, 0, 1), 0.55))
+    # 正面の壁の内がわ(窓のまわり)と, 窓のあつみ(黒いわく).
+    for a, b in (((-hx, fl), (-wx, ce)), ((wx, fl), (hx, ce)), ((-wx, fl), (wx, wy0)), ((-wx, wy1), (wx, ce))):
+        parts.append(_inner_quad((a[0], a[1], zi), (b[0], a[1], zi), (b[0], b[1], zi), (a[0], b[1], zi),
+                                 "classroom_wall", (0, 0, -1), 0.8))
+    parts.append(_inner_quad((-hx, fl, zi - 0.02), (-wx - 0.4, fl, zi - 0.02), (-wx - 0.4, fl + 1.0, zi - 0.02),
+                             (-hx, fl + 1.0, zi - 0.02), "wall_base", (0, 0, -1), 0.75))
+    parts.append(_inner_quad((wx + 0.4, fl, zi - 0.02), (hx, fl, zi - 0.02), (hx, fl + 1.0, zi - 0.02),
+                             (wx + 0.4, fl + 1.0, zi - 0.02), "wall_base", (0, 0, -1), 0.75))
+    fw = 0.2
+    for a, b in (((-wx - fw, wy0 - fw), (-wx, wy1 + fw)), ((wx, wy0 - fw), (wx + fw, wy1 + fw)),
+                 ((-wx, wy0 - fw), (wx, wy0)), ((-wx, wy1), (wx, wy1 + fw))):
+        parts.append(_box(a[0], b[0], a[1], b[1], zi - 0.08, zf + 0.04, "clock_hand", 0.4, 0.5))
+    # カーテン(窓の左右, ひだのある布).
+    for sx in (-1, 1):
+        for k in range(6):
+            x0 = sx * (wx + 0.25 + k * 0.26)
+            dz = 0.1 if k % 2 == 0 else 0.0
+            parts.append(_box(min(x0, x0 + sx * 0.27), max(x0, x0 + sx * 0.27), fl + 0.25, ce - 0.15,
+                              zi - 0.35 - dz, zi - 0.2 - dz, "curtain", 0.55, 0.95))
+    # 机と椅子(前に 2 列, うしろに 2 列).
+    for cz in (2.4, 4.6, -1.6, -3.9, -5.6):
+        for cx in (-4.6, -1.6, 1.6, 4.6):
+            if abs(cz) < 3.0 and abs(cx) < 2.0:
+                continue                            # じゅうたんのいるところは空ける
+            top = fl + 0.72
+            parts.append(_box(cx - 0.33, cx + 0.33, top - 0.04, top, cz - 0.25, cz + 0.25, "desk_top", 0.6, 0.9))
+            for lx in (-0.29, 0.29):
+                for lz in (-0.21, 0.21):
+                    parts.append(_box(cx + lx - 0.02, cx + lx + 0.02, fl, top - 0.04, cz + lz - 0.02, cz + lz + 0.02,
+                                      "steel", 0.4, 0.6))
+            sz = cz - 0.55
+            parts.append(_box(cx - 0.21, cx + 0.21, fl + 0.42, fl + 0.46, sz - 0.2, sz + 0.2, "desk_top", 0.6, 0.85))
+            parts.append(_box(cx - 0.21, cx + 0.21, fl + 0.46, fl + 0.85, sz - 0.22, sz - 0.18, "desk_top", 0.6, 0.85))
+            for lx in (-0.18, 0.18):
+                parts.append(_box(cx + lx - 0.02, cx + lx + 0.02, fl, fl + 0.42, sz - 0.02, sz + 0.02, "steel", 0.4, 0.6))
     return geo.merge(parts)
 
 
@@ -887,6 +988,10 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return campus_hall(rng, "short")
     if name == "TreeMeta":
         return tree_meta(rng)
+    if name == "ClassroomWing":
+        return classroom_wing(rng)
+    if name == "CourtyardWing":
+        return campus_hall(rng, "low")
     if name == "ClockTower":
         return clock_tower(rng)
     if name == "House":
@@ -930,12 +1035,14 @@ PROP_INFO = {
     "CampusHallLong": dict(shadow=0.0, spacing=999.0, height=16.2),
     "CampusHallShort": dict(shadow=0.0, spacing=999.0, height=19.4),
     "TreeMeta": dict(shadow=2.4, spacing=999.0, height=14.0),
+    "ClassroomWing": dict(shadow=0.0, spacing=999.0, height=19.4),
+    "CourtyardWing": dict(shadow=0.0, spacing=999.0, height=10.2),
     "ClockTower": dict(shadow=0.0, spacing=999.0, height=31.5),
     "House": dict(shadow=0.0, spacing=999.0, height=7.8),
 }
 
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
 PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
-                "House", "TreeMeta"}
+                "House", "TreeMeta", "ClassroomWing", "CourtyardWing"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}

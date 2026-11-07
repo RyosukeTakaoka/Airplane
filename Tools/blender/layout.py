@@ -32,7 +32,7 @@ ALTITUDE = {
 START_ALTITUDE = {
     "river": 26.0, "valley": 48.0, "coast": 32.0, "lake": 24.0, "clouds": 34.0,
     "jungle": 32.0, "forest": 20.0, "savanna": 22.0, "hills": 14.0, "meadow": 20.0, "icecanyon": 30.0,
-    "campus": 9.0,
+    "campus": campus.START_UP,
 }
 SECTION_COUNT = 3
 RING_GAP = (72.0, 18.0)       # リングの間隔(基本, ゆれ)
@@ -441,8 +441,9 @@ class Layout:
         for b in campus.boxes():
             gy = self.ground(b["x"], b["z"])
             r = math.hypot(b["hw"], b["hd"])
+            bottom = gy + b["bottom"] if "bottom" in b else gy - 2.0
             self.obstacles.append(dict(p=[round(b["x"], 2), round(gy, 2), round(b["z"], 2)], r=round(r, 2),
-                                       top=round(gy + b["top"], 2), bottom=round(gy - 2.0, 2), shape="box",
+                                       top=round(gy + b["top"], 2), bottom=round(bottom, 2), shape="box",
                                        a=[round(b["hw"], 2), round(b["hd"], 2)],
                                        b=[round(b["dir"][0], 4), round(b["dir"][1], 4)]))
         for name, x, z, sc in campus.lawn_trees():
@@ -450,6 +451,9 @@ class Layout:
             gy = self.ground(x, z)
             self.obstacles.append(dict(p=[round(x, 2), 0.0, round(z, 2)], r=round(rad * sc, 2),
                                        top=round(gy + hgt * sc, 2)))
+        # 教室の窓から出て, 中庭の向こうの校舎の屋根をこえる.
+        cz = campus.COURT_Z - campus.COURT["D"] / 2 - 9.0
+        self.add_ring(self.point(cz, 0.0, campus.COURT["ridge"] + 4.5), cz, 2.8, "normal", slide=False)
         # 時計台: 手前で上がり, 時計の横(左)をぬけて, また下りる.
         tz = campus.TOWER_Z
         self.add_ring(self.point(tz + 44.0, -7.0, 14.0), tz + 44.0, 2.8, "normal", slide=False)

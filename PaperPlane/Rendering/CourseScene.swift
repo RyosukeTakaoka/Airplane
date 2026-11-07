@@ -98,7 +98,7 @@ final class CourseScene {
                 let terrain = TerrainMesher.chunk(world.ground, zMax: ch.zMax, zMin: ch.zMin, splitRock: data.kind != "clouds", uv: uv)
                 // 障害物の小物(倒れた木・アーチ・氷の柱など)は, かるい画質でも必ず出す.
                 let placed: Set<String> = ["Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort",
-                                             "ClockTower", "TreeMeta"]
+                                             "ClockTower", "TreeMeta", "ClassroomWing", "CourtyardWing"]
                 let instances = lighter
                     ? ch.props.enumerated().filter { $0.offset % 2 == 0 || placed.contains($0.element.name) }.map(\.element)
                     : ch.props
