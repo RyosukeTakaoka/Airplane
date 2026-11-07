@@ -34,6 +34,8 @@ struct GameSettings: Codable, Equatable {
     var turnFeel: TurnFeel = .normal
     /// 曲がる強さを, 最初に選んでもらったか.
     var hasChosenTurnFeel = false
+    /// 全部のステージを, はじめから選べるようにする(ためしに遊ぶとき用. あとで「せってい」で切れる).
+    var unlockAll = true
 
     var tuning: FlightTuning { FlightTuning(difficulty: difficulty, turn: turnFeel) }
 
@@ -54,6 +56,7 @@ struct GameSettings: Codable, Equatable {
         difficulty = try c.decodeIfPresent(Difficulty.self, forKey: .difficulty) ?? d.difficulty
         turnFeel = try c.decodeIfPresent(TurnFeel.self, forKey: .turnFeel) ?? d.turnFeel
         hasChosenTurnFeel = try c.decodeIfPresent(Bool.self, forKey: .hasChosenTurnFeel) ?? d.hasChosenTurnFeel
+        unlockAll = try c.decodeIfPresent(Bool.self, forKey: .unlockAll) ?? d.unlockAll
     }
 
     static func load() -> GameSettings {

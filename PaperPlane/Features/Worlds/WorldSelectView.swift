@@ -6,7 +6,7 @@ struct WorldSelectView: View {
     @Environment(AppModel.self) private var model
     @State private var askTurnFeel = false
 
-    private let columns = [GridItem(.adaptive(minimum: 230, maximum: 300), spacing: 14)]
+    private let columns = [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 12)]
 
     var body: some View {
         ZStack {
@@ -33,13 +33,13 @@ struct WorldSelectView: View {
                             LazyVGrid(columns: columns, spacing: 14) {
                                 ForEach(Array(model.courses.enumerated()), id: \.element.id) { i, course in
                                     WorldCard(number: i + 1, course: course,
-                                              unlocked: model.progress.isUnlocked(course.id),
+                                              unlocked: model.isUnlocked(course.id),
                                               stars: model.progress.stars[course.id] ?? [],
                                               gems: model.progress.gems[course.id]?.count ?? 0,
                                               cleared: model.progress.cleared.contains(course.id),
                                               selected: model.selectedCourseID == course.id)
                                         .onTapGesture {
-                                            guard model.progress.isUnlocked(course.id) else { return }
+                                            guard model.isUnlocked(course.id) else { return }
                                             model.selectedCourseID = course.id
                                             model.sound.play(.tap)
                                         }
@@ -48,10 +48,11 @@ struct WorldSelectView: View {
                             .padding(4)
                         }
                     }
-                    side.frame(width: 300)
+                    side.frame(width: 290)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 18)
         }
         .sheet(isPresented: $askTurnFeel) {
             TurnFeelSheet { feel in
@@ -65,34 +66,44 @@ struct WorldSelectView: View {
 
     private var side: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let c = model.selectedCourse {
-                LabelTab(text: c.isVideo ? "さいごのステージ" : "えらんだワールド")
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(c.title).font(Theme.font(26))
-                    Text(c.subtitle).font(Theme.font(14, .bold)).opacity(0.7)
-                    ForEach(Array(c.sectionTitles.enumerated()), id: \.offset) { i, t in
-                        HStack(spacing: 6) {
-                            Text("\(i + 1)").font(Theme.font(13)).frame(width: 20)
-                            Text(t).font(Theme.font(14, .bold)).lineLimit(1)
-                            Spacer()
-                            Stars(count: (model.progress.stars[c.id] ?? []).indices.contains(i)
-                                  ? model.progress.stars[c.id]![i] : 0)
+            // 上の情報は, 高さが足りないときはスクロールする(ボタンはいつも下に見える).
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let c = model.selectedCourse {
+                        LabelTab(text: c.isVideo ? "さいごのステージ" : "えらんだワールド")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(c.title).font(Theme.font(24)).lineLimit(1).minimumScaleFactor(0.7)
+                            Text(c.subtitle).font(Theme.font(13, .bold)).opacity(0.7)
+                            ForEach(Array(c.sectionTitles.enumerated()), id: \.offset) { i, t in
+                                HStack(spacing: 6) {
+                                    Text("\(i + 1)").font(Theme.font(13)).frame(width: 18)
+                                    Text(t).font(Theme.font(13, .bold)).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Stars(count: sectionStars(c.id, i))
+                                }
+                            }
                         }
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .paperPanel(padding: 12, corner: 16)
                     }
+                    LabelTab(text: "じゅうたんの柄")
+                    CarpetPicker()
                 }
-                .foregroundStyle(Theme.ink)
-                .paperPanel(padding: 12, corner: 16)
+                .padding(4)
             }
-            LabelTab(text: "じゅうたんの柄")
-            CarpetPicker()
-            Spacer()
             Button { tryStart() } label: {
                 Label("飛びたつ!", systemImage: "wind")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PaperButtonStyle(color: Theme.coral, size: 26))
+            .buttonStyle(PaperButtonStyle(color: Theme.coral, size: 24))
             .disabled(model.selectedCourse == nil)
         }
+    }
+
+    private func sectionStars(_ id: String, _ i: Int) -> Int {
+        let list = model.progress.stars[id] ?? []
+        return list.indices.contains(i) ? list[i] : 0
     }
 
     private func tryStart() {
@@ -121,12 +132,10 @@ struct WorldCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
-                Image(course.imageName)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(height: 118)
+                Color.clear
+                    .frame(height: 110)
                     .frame(maxWidth: .infinity)
-                    .clipped()
+                    .overlay(Image(course.imageName).resizable().scaledToFill())
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .saturation(unlocked ? 1 : 0)
                     .opacity(unlocked ? 1 : 0.55)
@@ -141,7 +150,7 @@ struct WorldCard: View {
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(.white)
                         .shadow(radius: 4)
-                        .frame(maxWidth: .infinity, maxHeight: 118)
+                        .frame(maxWidth: .infinity, maxHeight: 110)
                 }
                 if cleared {
                     Image(systemName: "checkmark.seal.fill")
@@ -152,8 +161,8 @@ struct WorldCard: View {
                 }
             }
             HStack {
-                Text(course.title).font(Theme.font(17)).lineLimit(1)
-                Spacer()
+                Text(course.title).font(Theme.font(16)).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
                 Stars(count: course.difficulty)
             }
             HStack(spacing: 10) {
@@ -179,7 +188,7 @@ struct CarpetPicker: View {
 
     var body: some View {
         let available = model.progress.availablePatterns(totalGemsInGame: model.totalGemsInGame)
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ForEach(CarpetPattern.allCases) { p in
                 let open = available.contains(p)
                 VStack(spacing: 4) {
@@ -187,14 +196,18 @@ struct CarpetPicker: View {
                         Image("CarpetCard_\(p.rawValue)")
                             .resizable()
                             .scaledToFit()
-                            .frame(height: 54)
+                            .frame(height: 40)
                             .opacity(open ? 1 : 0.35)
                         if !open { Image(systemName: "lock.fill").foregroundStyle(Theme.ink) }
                     }
                     Text(open ? p.label : "宝石 \(Int(p.requiredRatio * 100))%")
                         .font(Theme.font(11, .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
-                .padding(6)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .padding(.horizontal, 2)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Theme.paper))
                 .overlay(RoundedRectangle(cornerRadius: 10)
                     .stroke(model.progress.pattern == p ? Theme.coral : Theme.ink.opacity(0.3), lineWidth: model.progress.pattern == p ? 4 : 1.5))

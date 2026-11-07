@@ -72,6 +72,11 @@ final class AppModel {
 
     var selectedCourse: CourseInfo? { courses.first { $0.id == selectedCourseID } }
 
+    /// そのステージを選べるか(「全部のステージを選べる」がオンなら, いつでも).
+    func isUnlocked(_ id: String) -> Bool {
+        settings.unlockAll || progress.isUnlocked(id)
+    }
+
     /// ゲーム全体の宝石の数(じゅうたんの柄の条件に使う).
     var totalGemsInGame: Int { courses.reduce(0) { $0 + $1.gemCount } }
 
