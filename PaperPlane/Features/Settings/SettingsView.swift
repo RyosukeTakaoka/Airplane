@@ -22,6 +22,8 @@ struct SettingsView: View {
                     Spacer()
                 }
                 HStack(alignment: .top, spacing: 16) {
+                    // 項目が多いので, 高さが足りないときはスクロールする.
+                    ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         LabelTab(text: "むずかしさ")
                         Picker("むずかしさ", selection: $bindable.settings.difficulty) {
@@ -35,6 +37,12 @@ struct SettingsView: View {
                                 ForEach(TurnFeel.allCases) { Text($0.label).tag($0) }
                             }
                             .pickerStyle(.segmented)
+                        }
+                        Toggle(isOn: $bindable.settings.unlockAll) {
+                            VStack(alignment: .leading) {
+                                Text("全部のステージを選べる").font(Theme.font(17))
+                                Text("ためしに遊ぶとき用. オフにすると, クリアした次のステージだけ選べる").font(Theme.font(12, .bold)).opacity(0.6)
+                            }
                         }
                         LabelTab(text: "そうさ")
                         Picker("操作", selection: $bindable.settings.controlMode) {
@@ -67,6 +75,8 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Theme.ink)
                     .paperPanel(padding: 18)
+                    .padding(4)
+                    }
 
                     VStack(alignment: .leading, spacing: 12) {
                         LabelTab(text: "SchoolMessage 連携")
