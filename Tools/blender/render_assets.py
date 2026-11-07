@@ -27,7 +27,7 @@ WORK = os.path.join(REPO, "Tools", "blender", "build", "asset_renders")
 # (じゅうたんの柄, 何番目のリングの手前から描くか)
 COURSE_VIEWS = {"countryside": ("akane", 9), "sunset": ("akane", 4), "jungle": ("akane", 6),
                 "nightforest": ("kogane", 5), "coast": ("ruri", 3), "savanna": ("akane", 18),
-                "snowhills": ("akane", 4), "stonemeadow": ("ruri", 52), "valley": ("akane", 27),
+                "snowhills": ("akane", 2), "stonemeadow": ("ruri", 52), "valley": ("akane", 27),
                 "icecanyon": ("ruri", 14), "clouds": ("kogane", 2)}
 
 

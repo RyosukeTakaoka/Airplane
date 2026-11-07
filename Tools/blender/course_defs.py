@@ -262,13 +262,15 @@ COURSES += [
     ),
     CourseDef(
         id="snowhills",
-        title="雪の丘",
-        subtitle="なだらかな雪の丘を すれすれに",
+        place="日本・山梨(富士山)",
+        title="富士山",
+        subtitle="雪の丘を すれすれに, 富士山へ",
         kind="hills",
         sky=SkyPalette(zenith=(0.0, 0.62, 0.92), horizon=(0.66, 0.92, 1.0), glow=(1.0, 0.96, 0.86), cloud_cover=0.66),
         sun_azimuth=38.0, sun_elevation=30.0,
         sun_color=(1.0, 0.96, 0.90), sun_intensity=9400, ambient_intensity=1.3,
-        fog_color=(0.70, 0.88, 1.0), fog_start=100, fog_end=900,
+        # 遠くの富士山が見えるように, 霧はうすめ.
+        fog_color=(0.74, 0.88, 1.0), fog_start=240, fog_end=7000,
         seed=103,
         palette=dict(
             grass_a=(0.82, 0.92, 1.0), grass_b=(0.66, 0.82, 1.0), grass_dry=(0.56, 0.74, 0.98),
@@ -278,9 +280,10 @@ COURSES += [
         ),
         props=[("TreePineSnow", 1.0), ("IceBlock", 0.6), ("LogPile", 0.5), ("RockIce", 0.4)],
         backdrop=dict(color_low=(0.70, 0.84, 0.98), color_high=(0.86, 0.94, 1.0), height=(60, 160), snow=True),
-        sections=[("朝日の丘", "地面すれすれを飛ぶと すれすれボーナス"), ("宝石の雪原", "低く飛んで 宝石を集めよう"),
+        sections=[("朝日の丘", "地面すれすれを飛ぶと すれすれボーナス. 前に富士山!"),
+                  ("五重塔の雪原", "低く飛んで 宝石を集めよう. 右に五重塔"),
                   ("丘の波", "上り下りの丘を すれすれに")],
-        features=dict(low=True, vortex=[(0, 400.0, 4.5), (1, 300.0, 5.0), (2, 240.0, 5.5)], birds=[(2, 260.0, 4)],
+        features=dict(landmark="fuji", far_extra=2000.0, low=True, vortex=[(0, 400.0, 4.5), (1, 300.0, 5.0), (2, 240.0, 5.5)], birds=[(2, 260.0, 4)],
                       winds=[(1, 0.05, 0.95, -2.4)], gems=22, gem_kind="gem", shape="gold"),
     ),
     CourseDef(

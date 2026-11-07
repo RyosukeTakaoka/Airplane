@@ -100,6 +100,8 @@ SWATCHES = [
     ("stone_paris_b", (0.86, 0.81, 0.71)),
     ("stone_paris_c", (0.91, 0.88, 0.80)),
     ("downpipe", (0.48, 0.46, 0.44)),
+    ("vermilion", (0.82, 0.25, 0.16)),
+    ("roof_copper", (0.30, 0.33, 0.32)),
 ]
 TEXTURED = {"tex_window"}
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
@@ -1167,6 +1169,36 @@ def balloon(rng, style: int) -> Part:
     return geo.merge(parts)
 
 
+def pagoda(rng) -> Part:
+    """五重塔(新倉山の忠霊塔のような). 朱色の柱と壁, 深い軒の黒っぽい屋根が 5 つ, てっぺんに相輪. 高さ約 34 m."""
+    parts = [_box(-6.0, 6.0, -1.5, 1.2, -6.0, 6.0, "stone_white", 0.5, 0.8)]
+    y = 1.2
+    for k in range(5):
+        w = 4.2 - k * 0.42                          # 階の半分の幅
+        hgt = 4.0 if k == 0 else 3.2
+        parts.append(_box(-w, w, y, y + hgt, -w, w, "vermilion", 0.45, 0.85))
+        for side in (-1, 1):
+            parts.append(_window(0.0, y + hgt * 0.45, w * 0.7, hgt * 0.55, side * w, side, swatch="door"))
+            parts.append(_window_x(0.0, y + hgt * 0.45, w * 0.7, hgt * 0.55, side * w, side, swatch="door"))
+        # 屋根: 深い軒(四すみが少し上がる).
+        ro = w + 2.3
+        ry = y + hgt
+        v = [(-ro, ry - 0.2, ro), (ro, ry - 0.2, ro), (ro, ry - 0.2, -ro), (-ro, ry - 0.2, -ro),
+             (-w * 0.55, ry + 1.5, w * 0.55), (w * 0.55, ry + 1.5, w * 0.55), (w * 0.55, ry + 1.5, -w * 0.55),
+             (-w * 0.55, ry + 1.5, -w * 0.55)]
+        v = [(a, b + (0.45 if abs(a) > w and abs(c) > w else 0.0), c) for a, b, c in v]
+        t = [(0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (4, 5, 6), (4, 6, 7)]
+        parts.append(_shaded(v, t, "roof_copper", ry - 0.2, ry + 1.5, 0.4, 0.8, center=(0, ry - 2.0, 0)))
+        parts.append(_shaded([v[0], v[1], v[2], v[3]], [(0, 1, 2), (0, 2, 3)], "vermilion", ry - 1, ry, 0.35, 0.35,
+                             center=(0, ry + 1.0, 0)))
+        y = ry + 1.5
+    # 相輪(てっぺんの金の飾り).
+    parts.append(_beam((0, y, 0), (0, y + 7.5, 0), 0.35, 0.2, "acacia_gold"))
+    for k in range(6):
+        parts.append(_box(-0.6, 0.6, y + 1.0 + k * 0.9, y + 1.15 + k * 0.9, -0.6, 0.6, "acacia_gold", 0.6, 0.9))
+    return geo.merge(parts)
+
+
 def tree_meta(rng) -> Part:
     """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
     h = 13.0 + rng.random() * 3.0
@@ -1280,6 +1312,8 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return tree_meta(rng)
     if name == "Chalet":
         return chalet(rng)
+    if name == "Pagoda":
+        return pagoda(rng)
     if name == "Haussmann":
         return haussmann(rng)
     if name == "ArcTriomphe":
@@ -1339,6 +1373,7 @@ PROP_INFO = {
     "ClassroomWing": dict(shadow=0.0, spacing=999.0, height=19.4),
     "Chalet": dict(shadow=4.0, spacing=36.0, height=10.0),
     "Haussmann": dict(shadow=0.0, spacing=999.0, height=24.0),
+    "Pagoda": dict(shadow=0.0, spacing=999.0, height=34.0),
     "ArcTriomphe": dict(shadow=0.0, spacing=999.0, height=24.5),
     "EiffelTower": dict(shadow=0.0, spacing=999.0, height=240.0),
     "Balloon": dict(shadow=0.0, spacing=999.0, height=5.0),
@@ -1350,6 +1385,6 @@ PROP_INFO = {
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
 PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
                 "House", "TreeMeta", "ClassroomWing", "CourtyardWing", "Haussmann", "ArcTriomphe", "EiffelTower",
-                "Balloon"}
+                "Balloon", "Pagoda"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}

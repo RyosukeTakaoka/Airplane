@@ -479,6 +479,12 @@ def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False)
             more, more_shadows = campus_props(terrain, campus_rng_seed(course), z_max, z_min)
             placed += more
             shadows += more_shadows
+        if course.features.get("landmark") == "fuji":
+            pz = -1950.0
+            if z_min <= pz < z_max:
+                px = float(terrain.path_x(np.array([pz]))[0]) + 78.0
+                py = float(terrain.height(np.array([px]), np.array([pz]))[0][0])
+                placed.append(["Pagoda", 0, round(px, 2), round(py - 0.5, 2), pz, 0.35, 1.0, 1.0, 1.0])
         if course.features.get("landmark") == "paris":
             more, more_shadows = paris_props(terrain, course, z_max, z_min)
             placed += more
@@ -493,7 +499,7 @@ def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False)
 
     # 遠景(細かい地形の外側と, ずっと先・後ろ).
     far_z_max = Z_START + 700.0
-    far_z_min = Z_START - n_chunks * CHUNK_LENGTH - 900.0
+    far_z_min = Z_START - n_chunks * CHUNK_LENGTH - 900.0 - course.features.get("far_extra", 0.0)
     fx = np.linspace(-FAR_HALF_WIDTH, FAR_HALF_WIDTH, 512)
     fz = np.linspace(far_z_max, far_z_min, 1024)
     FX, FZ = np.meshgrid(fx, fz)

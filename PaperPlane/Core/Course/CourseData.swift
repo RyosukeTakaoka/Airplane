@@ -198,6 +198,10 @@ struct CourseData: Codable, Equatable {
         var color: [Float]
         var start: Float
         var end: Float
+
+        /// 空のドームの半径(m). ドームより遠い地形は見えないので, 霧がうすい(遠くまで見える)ワールドでは大きくする
+        /// (富士山・マッターホルンなど, 遠くの名所が見えるように).
+        var skyRadius: Float { Swift.max(2600, end * 1.1) }
     }
 
     struct Water: Codable, Equatable {

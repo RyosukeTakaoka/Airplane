@@ -515,7 +515,7 @@ final class CourseScene {
         let dome = try assets.model("SkyDome")
         let tex = try assets.texture(world.data.sky, ext: "png")
         Self.forEachModel(in: dome) { $0.model?.materials = [Materials.sky(tex)] }
-        dome.scale = SIMD3(repeating: 2600)
+        dome.scale = SIMD3(repeating: world.data.fog.skyRadius)
         root.addChild(dome)
         skyDome = dome
     }

@@ -131,7 +131,21 @@ class Terrain:
         h, w = self._height_base(x, z)
         if self.c.features.get("landmark") == "matterhorn":
             h = np.maximum(h, self._matterhorn(x, z))
+        if self.c.features.get("landmark") == "fuji":
+            h = np.maximum(h, self._fuji(x, z))
         return h, w
+
+    FUJI = (60.0, -4700.0, 1450.0, 1050.0)     # 中心 x, z, すその半径, 高さ
+
+    def _fuji(self, x, z):
+        """富士山: すそが広く, 上ほど急な, 左右対称の山. てっぺんは平らで, 少しくぼむ(火口)."""
+        cx, cz, R, H = self.FUJI
+        r = np.hypot(np.asarray(x, float) - cx, np.asarray(z, float) - cz)
+        t = np.clip(1.0 - r / R, 0.0, 1.0)
+        h = H * t ** 1.45
+        h = np.minimum(h, H * 0.965) - np.where(r < R * 0.035, (1 - r / (R * 0.035)) * 18.0, 0.0)
+        h = h + (self.noise(self.n_mid, x, z, 90.0) - 0.5) * 14.0 * np.sin(math.pi * t)
+        return np.where(t > 0, h - 8.0, -1000.0)
 
     def _matterhorn(self, x, z):
         """マッターホルン: 4 つの稜線をもつ, とがった山. てっぺんは少し東(右)へ曲がる.
@@ -448,6 +462,21 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
         out = campus.paint_overlay(out, X, Z, H, col, n_fine, n_mid, detail)
     if c.features.get("landmark") == "paris":
         out = paris.paint_overlay(terrain, out, X, Z, n_fine, n_mid)
+    if c.features.get("landmark") == "fuji":
+        # 富士山: 上は雪(すじ状に下へのびる), 下は青みがかった森.
+        fj = terrain._fuji(X, Z)
+        on = (fj >= H - 0.5)[..., None].astype(float)
+        cx, cz, R, Hf = terrain.FUJI
+        ang = np.arctan2(Z - cz, X - cx)
+        rel = (fj + 8.0) / Hf
+        line = 0.40 + 0.07 * np.sin(ang * 23.0 + n_mid * 4.0) + 0.04 * np.sin(ang * 61.0) + (n_fine - 0.5) * 0.04
+        snow_t = common.smoothstep(line - 0.01, line + 0.03, rel)[..., None]
+        forest = lin((0.20, 0.27, 0.30))[None, None, :] * (0.85 + n_mid[..., None] * 0.3)
+        rocky = lin((0.42, 0.40, 0.42))[None, None, :] * (0.9 + n_fine[..., None] * 0.2)
+        mid = common.smoothstep(0.22, 0.38, rel)[..., None]
+        base_col = forest * (1 - mid) + rocky * mid
+        snow = lin((0.96, 0.98, 1.0))[None, None, :]
+        out = out * (1 - on) + (base_col * (1 - snow_t) + snow * snow_t) * on
     if c.features.get("landmark") == "matterhorn":
         # マッターホルン: 黒っぽい岩の面に, ゆるいところだけ雪のすじ. 稜線は白い.
         horn = terrain._matterhorn(X, Z)
