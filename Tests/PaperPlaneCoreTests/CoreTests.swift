@@ -90,7 +90,7 @@ final class FlightModelTests: XCTestCase {
     func testCarpetIsBestOfAll() {
         let c = PlaneSpec.carpet
         print("carpet cruise=\(c.cruiseSpeed) glide=\(c.glideRatio)")
-        XCTAssertEqual(c.cruiseSpeed, 20, accuracy: 1.5)        // ダートに近い速さ
+        XCTAssertEqual(c.cruiseSpeed, 26, accuracy: 1.5)        // 疾走感のある速さ(前の紙飛行機より速い)
         XCTAssertGreaterThan(c.glideRatio, 9.7)                   // グライダー以上
         XCTAssertGreaterThanOrEqual(c.maxBank, 1.1)               // スタントに近い曲がりやすさ
         XCTAssertGreaterThanOrEqual(c.rollResponse, 4.0)
@@ -182,12 +182,12 @@ final class FlightModelTests: XCTestCase {
     /// 地面に軽く触れても, ふつうならすべって飛び続ける. むずかしいでは終わり.
     func testGentleTouchSkids() {
         func touch(_ d: Difficulty) -> GameSession {
-            let world = flatWorld(startHeight: 2.5)
+            let world = flatWorld(startHeight: 2.0)
             var s = GameSession(spec: .carpet, world: world, tuning: FlightTuning(difficulty: d))
-            _ = s.launch(power: 1)
+            _ = s.launch(power: 0.6)
             var touched = false
-            for _ in 0..<(60 * 3) {
-                let e = s.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: -0.4))
+            for _ in 0..<(60 * 4) {
+                let e = s.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: -0.7))
                 if e.contains(where: { if case .touchedGround = $0 { return true } else { return false } }) { touched = true }
                 if s.isOver { break }
             }
@@ -226,7 +226,7 @@ final class SessionRuleTests: XCTestCase {
             let z0 = Float(i) * -260, z1 = Float(i + 1) * -260
             return CourseData.Section(title: "s\(i)", zStart: z0 + 1, zEnd: z1,
                                       checkpoint: .init(p: [0, 32 - Float(i) * 4, z0 - 5], f: [0, 0, -1]),
-                                      targetTime: 30, hint: nil)
+                                      targetTime: 30, hint: nil, boss: nil)
         }
         var w = flatWorld(length: 780, startHeight: 34, rings: rings, sections: sections, obstacles: obstacles,
                           collectibles: collectibles, winds: winds)
@@ -271,7 +271,7 @@ final class SessionRuleTests: XCTestCase {
     }
 
     func testObstacleFails() {
-        let wall = CourseData.Obstacle(p: [0, 0, -120], r: 6, top: 200, shape: nil, a: nil, b: nil, bottom: -10)
+        let wall = CourseData.Obstacle(p: [0, 0, -120], r: 6, top: 200, shape: nil, a: nil, b: nil, bottom: -10, move: nil, model: nil)
         var t = GameSession(spec: .carpet, world: threeSections(obstacles: [wall]))
         _ = t.launch(power: 1)
         while !t.isOver { _ = t.advance(by: 1 / 60, input: .neutral) }
@@ -279,10 +279,10 @@ final class SessionRuleTests: XCTestCase {
     }
 
     func testCapsuleAndSphereShapes() {
-        let log = CourseData.Obstacle(p: [0, 10, -50], r: 1, top: 0, shape: "capsule", a: [-10, 10, -50], b: [10, 10, -50], bottom: nil)
+        let log = CourseData.Obstacle(p: [0, 10, -50], r: 1, top: 0, shape: "capsule", a: [-10, 10, -50], b: [10, 10, -50], bottom: nil, move: nil, model: nil)
         XCTAssertTrue(log.contains(Vec3(4, 10.5, -50), scale: 1))
         XCTAssertFalse(log.contains(Vec3(4, 12.5, -50), scale: 1))
-        let stone = CourseData.Obstacle(p: [0, 20, 0], r: 3, top: 0, shape: "sphere", a: nil, b: nil, bottom: nil)
+        let stone = CourseData.Obstacle(p: [0, 20, 0], r: 3, top: 0, shape: "sphere", a: nil, b: nil, bottom: nil, move: nil, model: nil)
         XCTAssertTrue(stone.contains(Vec3(0, 22, 0), scale: 1))
         XCTAssertFalse(stone.contains(Vec3(0, 22.8, 0), scale: 0.8))
     }
@@ -299,7 +299,7 @@ final class SessionRuleTests: XCTestCase {
     }
 
     func testCrosswindPushes() {
-        let wind = CourseData.WindZone(z0: -50, z1: -700, v: [5, 0, 0])
+        let wind = CourseData.WindZone(z0: -50, z1: -700, v: [5, 0, 0], center: nil, radius: nil, spin: nil)
         let calm = fly(in: threeSections(), pilot: nil, maxTime: 8)
         let windy = fly(in: threeSections(winds: [wind]), pilot: nil, maxTime: 8)
         XCTAssertGreaterThan(windy.state.position.x - calm.state.position.x, 4)
@@ -424,5 +424,81 @@ final class CameraRigTests: XCTestCase {
         let before = rig.pose.position
         rig.update(plane: state, spec: .carpet, dt: 1 / 60, shakeStrength: 0)
         XCTAssertLessThan((rig.pose.position - before).length, 0.6)
+    }
+}
+
+/// ボスの区間の仕掛け: 動く鳥, 雪崩, つむじ風, 滝, やり直したときの時間.
+final class BossMechanicTests: XCTestCase {
+    func testMovingBirdIsWhereItFlies() {
+        let bird = CourseData.Obstacle(p: [0, 20, -50], r: 1, top: 0, shape: "sphere", a: nil, b: nil, bottom: nil,
+                                       move: .init(d: [1, 0, 0], amp: 10, period: 4, phase: 0), model: "bird")
+        // 1 秒後(4 秒で 1 往復)は, 右に 10 m.
+        XCTAssertTrue(bird.contains(Vec3(10, 20, -50), scale: 1, time: 1))
+        XCTAssertFalse(bird.contains(Vec3(0, 20, -50), scale: 1, time: 1))
+        XCTAssertTrue(bird.contains(Vec3(0, 20, -50), scale: 1, time: 0))
+    }
+
+    func testAvalancheCatchesSlowFlyer() {
+        let sec = CourseData.Section(title: "雪崩", zStart: 1, zEnd: -3000, checkpoint: .init(p: [0, 40, 0], f: [0, 0, -1]),
+                                     targetTime: 60, hint: nil,
+                                     boss: .init(title: "雪崩", kind: "avalanche", chaser: .init(delay: 1, speed: 60, gap: 40)))
+        // 雪崩が 60 m/s で迫る → じゅうたん(約 26 m/s)は追いつかれる.
+        var s = GameSession(spec: .carpet, world: flatWorld(startHeight: 40, sections: [sec]))
+        _ = s.launch(power: 1)
+        var t: Float = 0
+        while !s.isOver && t < 20 { _ = s.advance(by: 1 / 60, input: .neutral); t += 1 / 60 }
+        XCTAssertEqual(s.phase, .failed(.caught))
+        // ゆっくりの雪崩(15 m/s)なら, 逃げきれる(少なくとも 10 秒は).
+        let slow = CourseData.Section(title: "雪崩", zStart: 1, zEnd: -3000, checkpoint: .init(p: [0, 40, 0], f: [0, 0, -1]),
+                                      targetTime: 60, hint: nil,
+                                      boss: .init(title: "雪崩", kind: "avalanche", chaser: .init(delay: 1, speed: 15, gap: 40)))
+        var s2 = GameSession(spec: .carpet, world: flatWorld(startHeight: 40, sections: [slow]))
+        _ = s2.launch(power: 1)
+        for _ in 0..<600 { _ = s2.advance(by: 1 / 60, input: .neutral) }
+        XCTAssertFalse(s2.isFailed)
+        XCTAssertGreaterThan(s2.chaserDistance ?? 0, 20)
+    }
+
+    func testVortexSpinsAround() {
+        let vortex = CourseData.WindZone(z0: 0, z1: 0, v: [0, 0, 0], center: [0, 0, -100], radius: 40, spin: 8)
+        let w = flatWorld(winds: [vortex])
+        // 中心の右(+x)では, 風は前後(z)の向き. 中心から遠いと無風.
+        let near = w.crosswind(at: Vec3(15, 10, -100), time: 0)
+        XCTAssertGreaterThan(abs(near.z), 4)
+        XCTAssertEqual(w.crosswind(at: Vec3(60, 10, -100), time: 0).length, 0, accuracy: 1e-4)
+    }
+
+    func testWaterfallPushesDown() {
+        let fall = CourseData.Updraft(p: [0, 0, -150], r: 10, top: 80, strength: -9, kind: "waterfall")
+        let hard = FlightTuning(difficulty: .hard)
+        let calm = fly(in: flatWorld(startHeight: 30), pilot: nil, tuning: hard, maxTime: 8)
+        let pushed = fly(in: flatWorld(startHeight: 30, updrafts: [fall]), pilot: nil, tuning: hard, maxTime: 8)
+        XCTAssertLessThan(pushed.state.position.y + (pushed.isOver ? -100 : 0), calm.state.position.y - 1)
+    }
+
+    /// チェックポイントからやり直すと, 時間も区間の始まりに戻る(動くものが毎回同じ動きになる).
+    func testRespawnRewindsTime() {
+        let sections = (0..<2).map { i -> CourseData.Section in
+            let z0 = Float(i) * -300, z1 = Float(i + 1) * -300
+            return CourseData.Section(title: "s\(i)", zStart: z0 + 1, zEnd: z1, checkpoint: .init(p: [0, 30, z0 - 5], f: [0, 0, -1]),
+                                      targetTime: 30, hint: nil, boss: nil)
+        }
+        var s = GameSession(spec: .carpet, world: flatWorld(length: 600, startHeight: 30, sections: sections))
+        _ = s.launch(power: 1)
+        while s.section == 0 && !s.isOver { _ = s.advance(by: 1 / 60, input: .neutral) }
+        XCTAssertEqual(s.section, 1)
+        let t0 = s.time
+        while !s.isOver { _ = s.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: -1)) }
+        XCTAssertTrue(s.isFailed)
+        XCTAssertGreaterThan(s.time, t0 + 0.5)
+        s.respawn()
+        XCTAssertEqual(s.time, t0, accuracy: 0.02)
+    }
+
+    /// ゲートのずっと横で面を越えても, 「ゲートを通らなかった」になる(先へ進めなくならない).
+    func testFarFromGateIsMissNotStuck() {
+        let g = CourseData.Finish(p: [0, 20, -100], f: [0, 0, -1], r: 6.5)
+        XCTAssertEqual(GameSession.cross(g, from: Vec3(120, 20, -99), to: Vec3(120, 20, -101)), .outside)
+        XCTAssertEqual(GameSession.cross(g, from: Vec3(3, 22, -99), to: Vec3(3, 22, -101)), .inside)
     }
 }

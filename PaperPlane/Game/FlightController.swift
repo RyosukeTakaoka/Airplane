@@ -56,11 +56,15 @@ final class FlightController {
         /// 横風の向き(画面の右が +). 風が無ければ nil.
         var wind: Float?
         var lowFlying = false
+        /// 雪崩までの距離(m). 追いかけられていないときは nil.
+        var chaser: Float?
+        /// ボスの区間の名前(ボスのときだけ).
+        var boss: String?
     }
 
     /// 画面の中央にちょっと出る言葉(「パーフェクト!」など).
     struct Toast: Equatable, Identifiable {
-        enum Style { case gold, blue, warning, info, green }
+        enum Style { case gold, blue, warning, info, green, boss }
         let id = UUID()
         let text: String
         let style: Style
@@ -189,7 +193,10 @@ final class FlightController {
         hud = HUD(ringTotal: world.data.rings.count, gemTotal: s.totalCollectibles, sectionCount: s.sections.count)
         smoothedInput = .neutral
         director?.syncCourse(session: s, time: s.time)
-        if s.phase != .ready { showBanner(for: s) }
+        if s.phase != .ready {
+            showBanner(for: s)
+            if case .failed = s.phase {} else { handle(s.sectionStartEvents()) }
+        }
         if arrivedByWarp { sound.play(.warp, gain: 0.6) }
     }
 
@@ -205,6 +212,7 @@ final class FlightController {
         phase = .flying
         if settings.controlMode == .tilt { motion.calibrate() }
         handle(events)
+        handle(s.sectionStartEvents())
         showBanner(for: s)
     }
 
@@ -223,6 +231,7 @@ final class FlightController {
         director?.syncCourse(session: s, time: s.time)
         sound.play(.go, gain: 0.7)
         showBanner(for: s)
+        handle(s.sectionStartEvents())
         if settings.controlMode == .tilt { motion.calibrate() }
         saveSnapshot()
     }
@@ -396,6 +405,8 @@ final class FlightController {
         hud.section = s.section
         hud.sectionTitle = s.currentSection.title
         hud.sectionProgress = s.sectionProgress
+        hud.chaser = s.isOver ? nil : s.chaserDistance
+        hud.boss = s.currentSection.boss?.title
         hud.lowFlying = world?.data.lowBonus == true && s.altitude < GameSession.lowFlyHeight && s.phase == .flying
         if let w = world?.crosswindDirection(at: s.state.position) {
             // 画面の右(機体の右)へ向かう風を +.
@@ -410,7 +421,7 @@ final class FlightController {
         let floor = world.collisionHeight(x: state.position.x, z: state.position.z)
         director?.render(plane: state, spec: spec, pose: rig.pose, floorY: floor, flying: flying,
                          nextRing: session?.rings.nextRingIndex(after: state.position, time: session?.time ?? 0),
-                         time: time, courseTime: session?.time ?? 0, dt: dt)
+                         time: time, courseTime: session?.time ?? 0, chaserZ: session?.chaserZ, dt: dt)
     }
 
     private func handle(_ events: [GameSession.Event]) {
@@ -487,6 +498,12 @@ final class FlightController {
                 if on { show("横風!", .info) }
             case .lowFlying(let on):
                 if on { show("すれすれ!", .gold) }
+            case .bossStarted(let boss):
+                sound.play(.boss)
+                show(boss.title, .boss)
+            case .bossCleared:
+                sound.play(.finish)
+                show("ボス突破!", .gold, stars: 3)
             }
         }
     }
@@ -519,6 +536,7 @@ extension GameSession.EndReason {
         case .crashed: return "ぶつかった!"
         case .hitObstacle: return "障害物にぶつかった!"
         case .missedGate: return "ゲートを通らなかった…"
+        case .caught: return "雪崩に追いつかれた!"
         }
     }
 
@@ -528,6 +546,7 @@ extension GameSession.EndReason {
         case .crashed: return "急に下へ向けすぎないように"
         case .hitObstacle: return "障害物の反対がわの輪をねらおう"
         case .missedGate: return "光るゲート(大きな輪)を くぐって進もう"
+        case .caught: return "止まらずに, 低く速く飛びつづけよう"
         }
     }
 }

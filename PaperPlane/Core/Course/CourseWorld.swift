@@ -91,9 +91,9 @@ struct CourseWorld: WindField {
         return (dx * dx + dz * dz).squareRoot()
     }
 
-    /// 障害物に当たったか. 当たったら, その障害物の番号.
-    func obstacleHit(at q: Vec3, scale: Float) -> Int? {
-        for (i, o) in data.obstacles.enumerated() where o.contains(q, scale: scale) { return i }
+    /// 障害物に当たったか. 当たったら, その障害物の番号. 動く障害物は time の位置で調べる.
+    func obstacleHit(at q: Vec3, scale: Float, time: Float = 0) -> Int? {
+        for (i, o) in data.obstacles.enumerated() where o.contains(q, scale: scale, time: time) { return i }
         return nil
     }
 
@@ -142,6 +142,16 @@ struct CourseWorld: WindField {
         guard let zones = data.winds else { return .zero }
         var w = Vec3.zero
         for zone in zones {
+            if let c = zone.center, let radius = zone.radius {
+                // つむじ風: 中心のまわりをまわる風(中心に近いほど強い). 少しだけ内がわへ吸いこむ.
+                let d = (position - vec(c)).horizontal
+                let r = d.length
+                guard r < radius, r > 0.5 else { continue }
+                let k = 1 - smoothstep(radius * 0.6, radius, r)
+                let tangent = Vec3(0, 1, 0).cross(d / r)
+                w += tangent * ((zone.spin ?? 6) * k) - (d / r) * (1.2 * k)
+                continue
+            }
             let hi = max(zone.z0, zone.z1), lo = min(zone.z0, zone.z1)
             let k = smoothstep(lo - 30, lo + 30, position.z) * (1 - smoothstep(hi - 30, hi + 30, position.z))
             guard k > 0 else { continue }

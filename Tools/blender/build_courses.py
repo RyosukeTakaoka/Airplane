@@ -461,6 +461,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
             z = u["p"][2] - 45.0
             if z > -L + 60:
                 lay.add_ring(lay.point(z, 0.0, base + 16.0), z, 2.9, "boost")
+    updrafts += lay.updrafts_extra
     if course.kind == "coast":
         # 崖ぞいの上昇気流(海からの風が崖に当たって上へ). 道から少し陸側.
         for uz in np.arange(-260.0, -L + 100, -380.0):

@@ -67,11 +67,11 @@ struct CameraRig {
         case .launch, .flight:
             // 機体の上下の向き(上昇・下降)は半分だけ反映する.
             let climb = clamp(plane.basis.forward.y, -0.6, 0.6) * 0.5
-            let back = Self.back + speed01 * 0.8
+            let back = Self.back + speed01 * 1.1
             desiredPos = plane.position - smoothedForward * back + Vec3(0, Self.height - climb * back * 0.6, 0)
             desiredTarget = plane.position + smoothedForward * Self.lookAhead
                 + Vec3(0, -Self.lookDown + climb * Self.lookAhead * 0.8, 0)
-            desiredFOV = 0.80 + speed01 * 0.12
+            desiredFOV = 0.80 + speed01 * 0.22
             desiredRoll = plane.bank * 0.32
             followRate = mode == .launch ? 3.5 : 7
         case .landed:

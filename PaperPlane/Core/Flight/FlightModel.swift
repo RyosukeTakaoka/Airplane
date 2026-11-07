@@ -181,6 +181,10 @@ struct FlightModel {
 
         var accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
 
+        // 曲がるときのグリップ: 傾けた方へ, 横に少し引っぱる(速くても曲がりきれるように. アーケードらしい操作感).
+        let side = basis.right.horizontal.normalized(or: .right)
+        accel += side * (sin(s.bank) * Self.gravity * 0.6 * authority)
+
         // 魔法の押す力: 巡航より遅いときだけ, 前へ少し押す(やさしいほど強い).
         if tuning.magicThrust > 0 {
             let want = spec.cruiseSpeed * 0.92

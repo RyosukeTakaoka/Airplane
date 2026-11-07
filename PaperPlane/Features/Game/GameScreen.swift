@@ -258,6 +258,7 @@ struct ToastView: View {
         case .warning: return Theme.coral
         case .info: return Theme.leaf
         case .green: return Color(red: 0.2, green: 0.72, blue: 0.6)
+        case .boss: return Color(red: 0.55, green: 0.18, blue: 0.62)
         }
     }
 }

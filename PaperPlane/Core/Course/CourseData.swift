@@ -54,6 +54,8 @@ struct CourseData: Codable, Equatable {
         var targetTime: Float
         /// 区間の始まりに出す短い案内.
         var hint: String?
+        /// ボスの区間なら, その中身.
+        var boss: Boss?
     }
 
     /// 集めるもの(宝石・灯り). クリアとは関係ない.
@@ -64,10 +66,29 @@ struct CourseData: Codable, Equatable {
     }
 
     /// 横風の吹く場所(z の範囲). v は風の速さ(m/s).
+    /// center があるときは「つむじ風(うず)」: 中心のまわりを spin(m/s)でまわる風. radius の外は無風.
     struct WindZone: Codable, Equatable {
         var z0: Float
         var z1: Float
         var v: [Float]
+        var center: [Float]?
+        var radius: Float?
+        var spin: Float?
+    }
+
+    /// ボスの区間(3 ワールドごとの山場).
+    struct Boss: Codable, Equatable {
+        var title: String
+        /// "waterfall"(大瀑布) / "gates"(動くゲートとつむじ風) / "avalanche"(雪崩) / "storm"(嵐の大渦)
+        var kind: String
+        /// 後ろから追いかけてくるもの(雪崩): 区間に入って delay 秒たつと, gap m 後ろから speed m/s で迫る.
+        var chaser: Chaser?
+    }
+
+    struct Chaser: Codable, Equatable {
+        var delay: Float
+        var speed: Float
+        var gap: Float
     }
 
     struct Finish: Codable, Equatable {
@@ -76,11 +97,13 @@ struct CourseData: Codable, Equatable {
         var r: Float
     }
 
+    /// 上昇気流. strength がマイナスなら, 下へ押しつける流れ(滝: kind = "waterfall").
     struct Updraft: Codable, Equatable {
         var p: [Float]
         var r: Float
         var top: Float
         var strength: Float
+        var kind: String?
         var base: Vec3 { vec(p) }
     }
 
@@ -102,9 +125,25 @@ struct CourseData: Codable, Equatable {
         var a: [Float]?
         var b: [Float]?
         var bottom: Float?
+        /// 動く障害物(鳥・転がる雪玉など)の動き方. 無いときは止まっている.
+        var move: Motion?
+        /// 見た目の種類: "bird"(鳥) / "snowball"(雪玉). 無いときは, 地面の小物(木・岩など)が見た目.
+        var model: String?
 
-        /// その点が障害物の中か(scale で当たる大きさを変える).
-        func contains(_ q: Vec3, scale: Float, margin: Float = 0) -> Bool {
+        /// その時刻に, 基準の位置からどれだけずれているか(動く障害物).
+        func offset(at time: Float) -> Vec3 {
+            guard let m = move else { return .zero }
+            let angle: Float = time * 2 * Float.pi / Swift.max(m.period, 0.1) + m.phase
+            let k: Float = m.amp * sin(angle)
+            return vec(m.d).normalized() * k
+        }
+
+        /// その時刻の中心(見た目を置く位置).
+        func position(at time: Float) -> Vec3 { vec(p) + offset(at: time) }
+
+        /// その点が障害物の中か(scale で当たる大きさを変える). 動く障害物は, その時刻の位置で調べる.
+        func contains(_ point: Vec3, scale: Float, margin: Float = 0, time: Float = 0) -> Bool {
+            let q = point - offset(at: time)
             let rr = r * scale + margin
             switch shape ?? "cylinder" {
             case "sphere":
@@ -182,7 +221,7 @@ struct CourseData: Codable, Equatable {
     var farZ: [Float]
     /// 区間(無いコースは, 全体で 1 区間).
     var sections: [Section]?
-    /// 区間の境目のチェックポイントのゲート(見た目だけ).
+    /// 区間の境目のチェックポイントのゲート. くぐると次の区間へ. 外を通ると失敗(`GameSession`).
     var gates: [Finish]?
     var collectibles: [Collectible]?
     var winds: [WindZone]?
@@ -195,7 +234,7 @@ struct CourseData: Codable, Equatable {
     var sectionList: [Section] {
         if let sections, !sections.isEmpty { return sections }
         return [Section(title: title, zStart: start.p[2] + 1, zEnd: finish.p[2], checkpoint: start,
-                        targetTime: length / 16, hint: nil)]
+                        targetTime: length / 16, hint: nil, boss: nil)]
     }
 
     static func decode(from data: Data) throws -> CourseData {

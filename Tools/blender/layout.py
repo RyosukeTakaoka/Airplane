@@ -49,6 +49,7 @@ class Layout:
         self.extra_props: list[list] = []
         self.collectibles: list[dict] = []
         self.winds: list[dict] = []
+        self.updrafts_extra: list[dict] = []     # 滝(下へ押す流れ)・つむじ風の上昇気流
         self.sections: list[dict] = []
         self.base, self.swing = ALTITUDE[course.kind]
         bounds = np.linspace(0.0, -self.L, SECTION_COUNT + 1)
@@ -138,7 +139,9 @@ class Layout:
 
     def build(self):
         self._obstacles()
+        self._hazards()
         self._rings()
+        self._birds()
         self._fix_rings()
         self._gems()
         self._winds()
@@ -156,6 +159,9 @@ class Layout:
         while z > -self.L + 40:
             sec = self.section_of(z)
             lateral = math.sin(k * 1.3 + 0.4) * (zig if sec > 0 else 6.0)
+            if self.c.kind == "coast":
+                # 海辺は左が陸(崖). 輪は海の側へだけ大きく振る.
+                lateral = clamp_lateral = min(max(lateral, -3.0), 7.0)
             up = self.base + self.swing * math.sin(k * 0.7)
             # 最初の数個はスタートの高さからなだらかに下りる.
             blend = min(1.0, k / 4.0)
@@ -186,7 +192,7 @@ class Layout:
                     self.add_gem(self.point(z - 30.0, 15.0, self.base + 5.0))
             return True
         # 動くゲート(氷の谷・雲の上).
-        if self.in_feature("moving", z) and k % 2 == 1:
+        if (self.in_feature("moving", z) and k % 2 == 1) or self.in_feature("moving_all", z):
             amp = 3.5 if self.c.kind == "icecanyon" else 4.5
             d = self.right(z) if k % 4 == 1 else np.array([0.0, 1.0, 0.0])
             move = dict(d=[round(float(v), 4) for v in d], amp=amp, period=round(3.2 + self.rng.random() * 1.4, 2),
@@ -213,6 +219,16 @@ class Layout:
 
     @staticmethod
     def _inside(o, q, margin):
+        if "move" in o:
+            # 動く障害物は, 動く範囲全体(線分)で調べる.
+            m = o["move"]
+            d = np.array(m["d"], float)
+            d = d / max(np.linalg.norm(d), 1e-6)
+            c = np.array(o["p"], float)
+            a, b = c - d * m["amp"], c + d * m["amp"]
+            ab = b - a
+            t = np.clip(np.dot(q - a, ab) / max(np.dot(ab, ab), 1e-6), 0, 1)
+            return np.linalg.norm(q - (a + ab * t)) < o["r"] + margin
         shape = o.get("shape", "cylinder")
         if shape == "sphere":
             return np.linalg.norm(q - np.array(o["p"])) < o["r"] + margin
@@ -283,6 +299,85 @@ class Layout:
             z -= 55.0 + rng.random() * 25.0
             k += 1
 
+    # ------------------------------------------------------------------
+    # 動く敵・自然の仕掛け(ボスの区間と, そのあと普通に出てくる敵)
+    # ------------------------------------------------------------------
+
+    def _hazards(self):
+        f = self.f
+        rng = self.rng
+        # 滝(大瀑布): 崖から落ちる水. 川のはばの片がわをふさぎ, 下へ強く押しつける.
+        for sec in f.get("waterfalls", ()):
+            a, b = self.bounds[sec]
+            for j, z in enumerate(np.arange(a - 120.0, b + 80.0, -135.0)):
+                z = float(z)
+                side = 1 if j % 2 == 0 else -1
+                q = self.point(z, side * 5.5, 0.0)
+                self.updrafts_extra.append(dict(p=[round(float(q[0]), 2), round(self.ref(z) - 0.5, 2), round(float(q[2]), 2)],
+                                                r=9.0, top=round(self.ref(z) + 45.0, 2), strength=-11.0, kind="waterfall"))
+                # 滝のない側に輪(どちらを通ればいいか分かるように).
+                self.add_ring(self.point(z, -side * 6.5, self.base - 1.0), z, 2.7, "boost" if j % 3 == 2 else "normal",
+                              slide=False)
+        # つむじ風: 道のそばで, まわりながら上へ吹く. 近づくと横へ流される.
+        for sec, every, strength in f.get("vortex", []):
+            a, b = self.bounds[sec]
+            for j, z in enumerate(np.arange(a - 150.0, b + 100.0, -every)):
+                z = float(z)
+                if not self.away_from_checkpoints(z):
+                    continue
+                side = 1 if j % 2 == 0 else -1
+                q = self.point(z, side * 9.0, 0.0)
+                self.winds.append(dict(z0=round(z, 1), z1=round(z, 1), v=[0.0, 0.0, 0.0],
+                                       center=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)],
+                                       radius=24.0, spin=round(strength, 2)))
+                self.updrafts_extra.append(dict(p=[round(float(q[0]), 2), round(self.ground(float(q[0]), float(q[2])), 2),
+                                                   round(float(q[2]), 2)],
+                                                r=9.0, top=round(self.ref(z) + self.base + 26.0, 2), strength=5.0,
+                                                kind="vortex"))
+        # 転がる雪玉: 谷の底を, 左右に転がって行き来する.
+        for sec, every in f.get("snowballs", []):
+            a, b = self.bounds[sec]
+            for j, z in enumerate(np.arange(a - 110.0, b + 60.0, -every)):
+                z = float(z)
+                if not self.away_from_checkpoints(z):
+                    continue
+                q = self.point(z, 0.0, 0.0)
+                q[1] = self.ground(float(q[0]), float(q[2])) + 2.4
+                d = self.right(z)
+                move = dict(d=[round(float(v), 4) for v in d], amp=round(9.0 + rng.random() * 4.0, 2),
+                            period=round(3.6 + rng.random() * 1.4, 2), phase=round(rng.random() * 6.28, 2))
+                self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=2.4, top=0.0, shape="sphere",
+                                           move=move, model="snowball"))
+
+    def _birds(self):
+        """鳥: 道を横切って行ったり来たりする. ボスのときは大きな群れ.
+        輪と輪のあいだ(まん中あたり)に置く(輪をねらいながら, 鳥もよけられるように)."""
+        f = self.f
+        rng = self.rng
+        ring_z = sorted({r["p"][2] for r in self.rings}, reverse=True)
+        for sec, every, flock in f.get("birds", []):
+            a, b = self.bounds[sec]
+            last = None
+            for z0, z1 in zip(ring_z, ring_z[1:]):
+                z = (z0 + z1) / 2
+                if not (b + 60.0 < z < a - 90.0) or not self.away_from_checkpoints(z):
+                    continue
+                if last is not None and last - z < every:
+                    continue
+                # 動かない障害物(アーチ・倒れた木・氷の柱)のそばには置かない(よけきれないので).
+                if any(abs(o["p"][2] - z) < 90.0 for o in self.obstacles if "move" not in o):
+                    continue
+                last = z
+                for i in range(flock):
+                    zz = z + (i - (flock - 1) / 2) * 5.0
+                    up = self.base + (rng.random() - 0.4) * 8.0
+                    q = self.point(zz, (rng.random() - 0.5) * 6.0, up)
+                    d = self.right(zz)
+                    move = dict(d=[round(float(v), 4) for v in d], amp=round(13.0 + rng.random() * 6.0, 2),
+                                period=round(4.2 + rng.random() * 1.6, 2), phase=round(rng.random() * 6.28, 2))
+                    self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=0.9, top=0.0, shape="sphere",
+                                               move=move, model="bird"))
+
     def _arch(self, z, k):
         r = self.right(z)
         c = np.array([self.px(z), 0.0, z])
@@ -348,9 +443,18 @@ class Layout:
                 q[1] = max(q[1], self.floor(float(q[0]), float(q[2]), 10.0) + 10.0)
                 cp = dict(p=[round(float(v), 2) for v in q], f=[round(float(v), 4) for v in self.forward(cz)])
             sec = dict(title=title, zStart=round(a + (1.0 if i == 0 else 0.0), 1), zEnd=round(b, 1), checkpoint=cp,
-                       targetTime=round((a - b) / 21.0, 1))
+                       targetTime=round((a - b) / 27.0, 1))
             if hint:
                 sec["hint"] = hint
+            boss = self.f.get("boss")
+            if boss and boss["section"] == i:
+                sec["title"] = boss["title"]
+                sec["hint"] = boss["hint"]
+                info = dict(title=boss["title"], kind=boss["kind"])
+                if "chaser" in boss:
+                    info["chaser"] = boss["chaser"]
+                sec["boss"] = info
+                sec["targetTime"] = round((a - b) / 25.0, 1)
             self.sections.append(sec)
 
     def start_placement(self) -> dict:

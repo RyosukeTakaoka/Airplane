@@ -36,6 +36,8 @@ struct GameSession {
         case hitObstacle
         /// チェックポイントのゲート(またはワープの輪)を通らなかった.
         case missedGate
+        /// 後ろから迫るもの(雪崩)に追いつかれた.
+        case caught
     }
 
     /// 1 つの区間の結果.
@@ -68,6 +70,9 @@ struct GameSession {
         case offCourseWarning(Bool)
         case crosswind(Bool)
         case lowFlying(Bool)
+        /// ボスの区間に入った / 突破した.
+        case bossStarted(CourseData.Boss)
+        case bossCleared(CourseData.Boss)
     }
 
     /// その瞬間の状態(保存して, 続きから遊ぶため).
@@ -87,6 +92,7 @@ struct GameSession {
         var collected: [Int]
         var collectedThisSection: [Int]
         var accumulator: Float = 0
+        var sectionStartTime: Float = 0
     }
 
     let spec: PlaneSpec
@@ -110,6 +116,9 @@ struct GameSession {
     private(set) var collected: Set<Int> = []
     private var collectedThisSection: Set<Int> = []
     private var sectionStartScore = ScoreBreakdown()
+    /// 今の区間に入ったときのワールドの時間. やり直すときはこの時間に戻す
+    /// (動くゲート・鳥・風が, 毎回同じ動きになるように).
+    private var sectionStartTime: Float = 0
     private var sectionStartCombo = ComboCounter()
     /// 物理を進めきれずに残った時間(次のコマに持ち越す).
     private var accumulator: Float = 0
@@ -160,6 +169,7 @@ struct GameSession {
         collected = Set(snap.collected)
         collectedThisSection = Set(snap.collectedThisSection)
         accumulator = snap.accumulator
+        sectionStartTime = snap.sectionStartTime
     }
 
     var snapshot: Snapshot {
@@ -167,7 +177,7 @@ struct GameSession {
                  combo: combo, score: score, time: time, section: section, sectionTime: sectionTime,
                  sectionStartScore: sectionStartScore, sectionStartCombo: sectionStartCombo, results: results,
                  collected: collected.sorted(), collectedThisSection: collectedThisSection.sorted(),
-                 accumulator: accumulator)
+                 accumulator: accumulator, sectionStartTime: sectionStartTime)
     }
 
     static func sectionIndex(z: Float, in sections: [CourseData.Section]) -> Int {
@@ -199,6 +209,17 @@ struct GameSession {
     }
 
     var currentSection: CourseData.Section { sections[section] }
+
+    /// 雪崩(追いかけてくるもの)の先頭の z. まだ動いていないときや, 無い区間は nil.
+    var chaserZ: Float? {
+        guard let c = currentSection.boss?.chaser, sectionTime > c.delay else { return nil }
+        return currentSection.zStart + c.gap - c.speed * (sectionTime - c.delay)
+    }
+
+    /// 雪崩までの距離(m). 小さいほど危ない.
+    var chaserDistance: Float? {
+        chaserZ.map { $0 - state.position.z }
+    }
 
     /// 区間の中でどこまで進んだか(0〜1).
     var sectionProgress: Float {
@@ -264,12 +285,19 @@ struct GameSession {
         collected.subtract(collectedThisSection)
         collectedThisSection = []
         sectionTime = 0
+        time = sectionStartTime
         accumulator = 0
         inUpdraft = false
         warnedOffCourse = false
         inWind = false
         lowFlying = false
         phase = .launching(elapsed: 0)
+    }
+
+    /// 区間の始まり(スタート・チェックポイント・やり直し)で出す出来事.
+    func sectionStartEvents() -> [Event] {
+        if let boss = currentSection.boss { return [.bossStarted(boss)] }
+        return []
     }
 
     mutating func advance(by frameTime: Float, input: FlightInput) -> [Event] {
@@ -371,13 +399,16 @@ struct GameSession {
         if section < sections.count - 1, let gate = gate(after: section) {
             switch Self.cross(gate, from: before, to: state.position) {
             case .inside:
+                if let boss = currentSection.boss { events.append(.bossCleared(boss)) }
                 events.append(.sectionCleared(finishSection()))
                 section += 1
                 sectionTime = 0
+                sectionStartTime = time
                 sectionStartScore = score
                 sectionStartCombo = combo
                 collectedThisSection = []
                 events.append(.checkpoint(section: section))
+                events += sectionStartEvents()
             case .outside:
                 events += fail(.missedGate)
                 return events
@@ -390,6 +421,7 @@ struct GameSession {
             events.append(.sectionCleared(finishSection()))
             section += 1
             sectionTime = 0
+            sectionStartTime = time
             sectionStartScore = score
             sectionStartCombo = combo
             collectedThisSection = []
@@ -401,6 +433,7 @@ struct GameSession {
             switch Self.cross(world.data.finish, from: before, to: state.position) {
             case .inside:
                 score.finished = true
+                if let boss = currentSection.boss { events.append(.bossCleared(boss)) }
                 events.append(.sectionCleared(finishSection()))
                 phase = .cleared
                 events.append(.cleared)
@@ -413,9 +446,15 @@ struct GameSession {
             }
         }
 
-        // 障害物.
-        if world.obstacleHit(at: state.position, scale: tuning.obstacleScale) != nil {
+        // 障害物(動く鳥・雪玉は, その時刻の位置で).
+        if world.obstacleHit(at: state.position, scale: tuning.obstacleScale, time: time) != nil {
             events += fail(.hitObstacle)
+            return events
+        }
+
+        // 雪崩に追いつかれた.
+        if let d = chaserDistance, d < 0 {
+            events += fail(.caught)
             return events
         }
 
@@ -473,15 +512,16 @@ struct GameSession {
     enum Crossing { case none, inside, outside }
 
     /// ゲート(大きな輪)の面を越えたか. ゲートは大きく, 近くを通れば通ったことにする
-    /// (横は半径の 2.8 倍, 上下は 1.9 倍まで). 遠く(80m より先)を越えたのは数えない.
+    /// (横は半径の 2.8 倍, 上下は 2.6 倍まで. 速いので, 上下は少しゆったり).
     static func cross(_ g: CourseData.Finish, from a: Vec3, to b: Vec3) -> Crossing {
         let c = vec(g.p), n = vec(g.f).normalized()
         let da = (a - c).dot(n), db = (b - c).dot(n)
         guard da < 0, db >= 0 else { return .none }
         let hit = a + (b - a) * (da / (da - db))
         let d = hit - c
-        if d.horizontal.length > 80 { return .none }
-        let inside = d.horizontal.length < max(g.r * 2.8, 18) && abs(d.y) < max(g.r * 1.9, 12)
+        // ゲートの面をどこで越えても, 必ず「通った」か「外を通った」になる
+        // (遠くを越えたのを数えないと, ゲートを過ぎたのに区間が進まなくなるため).
+        let inside = d.horizontal.length < max(g.r * 2.8, 18) && abs(d.y) < max(g.r * 2.6, 17)
         return inside ? .inside : .outside
     }
 }

@@ -70,7 +70,9 @@ struct Autopilot {
             let to = (rp - s.position).horizontal
             let dist = to.length
             let off = acos(clamp(to.normalized().dot(heading), -1, 1))
-            if dist < 45, off > 0.7, i + 1 < session.world.data.rings.count {
+            // 分かれ道では, 安全な方(番号 2)をえらぶ. 近道(番号 1)は上級者向け.
+            let risky = session.world.data.rings[i].branch == 1
+            if (dist < 45 && off > 0.7) || risky, i + 1 < session.world.data.rings.count {
                 next = i + 1
             } else { break }
         }
@@ -106,24 +108,35 @@ struct Autopilot {
         let dir = s.velocity.normalized()
         let right = dir.cross(.up).normalized(or: .right)
         var dodgeTurn: Float = 0, dodgePitch: Float = 0
-        for d in stride(from: Float(5), through: 40, by: 3) {
+        for d in stride(from: Float(5), through: max(40, s.speed * 1.9), by: 3) {
             let q = s.position + dir * d
-            if let i = world.obstacleHit(at: q, scale: 1.25) {
+            let tq = session.time + d / max(s.speed, 1)
+            if let i = world.obstacleHit(at: q, scale: 1.25, time: tq) {
                 let o = world.data.obstacles[i]
                 if o.shape == "capsule" {
                     // 倒れた木・アーチの上の石: 上か下へ.
                     dodgePitch = s.position.y > o.p[1] ? 0.9 : -0.7
                 } else {
-                    let c = o.shape == "sphere" ? vec(o.p) : Vec3(o.p[0], q.y, o.p[2])
+                    let op = o.position(at: tq)
+                    let c = o.shape == "sphere" ? op : Vec3(op.x, q.y, op.z)
                     dodgeTurn = (s.position - c).dot(right) > 0 ? 1 : -1
                 }
                 break
             }
-            if world.surfaceHeight(x: q.x, z: q.z) > q.y - 1.5 {
-                // 崖: 道の中心の方へ曲がって, 上がる.
-                let center = world.pathPoint(z: q.z).x
-                dodgeTurn = (center - s.position.x) * right.x > 0 ? 1 : -1
-                dodgePitch = 0.6
+            if let fall = world.data.updrafts.first(where: { u in
+                u.strength < 0 && (Vec3(u.p[0], 0, u.p[2]) - q.horizontal).length < u.r * 1.3
+            }) {
+                // 滝: 滝のない側へ.
+                dodgeTurn = (s.position.x - fall.p[0]) * right.x + (s.position.z - fall.p[2]) * right.z > 0 ? 1 : -1
+                break
+            }
+            let ahead = world.surfaceHeight(x: q.x, z: q.z)
+            if ahead > q.y - 1.5 {
+                // 崖・岩の柱: 左右のうち低い方へ曲がる. 少しだけ越えればいいなら上がる.
+                let l = q - right * 10, r = q + right * 10
+                let hl = world.surfaceHeight(x: l.x, z: l.z), hr = world.surfaceHeight(x: r.x, z: r.z)
+                dodgeTurn = hr < hl ? 1 : -1
+                if ahead - q.y < 6 { dodgePitch = 0.6 }
                 break
             }
         }
