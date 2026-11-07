@@ -104,6 +104,9 @@ SWATCHES = [
     ("roof_copper", (0.30, 0.33, 0.32)),
     ("gg_orange", (0.78, 0.25, 0.14)),
     ("asphalt", (0.30, 0.30, 0.32)),
+    ("canyon_red", (0.72, 0.38, 0.24)),
+    ("canyon_cream", (0.86, 0.74, 0.58)),
+    ("canyon_dark", (0.52, 0.28, 0.20)),
 ]
 TEXTURED = {"tex_window"}
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
@@ -1250,6 +1253,26 @@ def golden_gate(rng) -> Part:
     return geo.merge(parts)
 
 
+def hoodoo(rng) -> Part:
+    """グランドキャニオンの岩の塔(フードゥー): 地層の色の帯をかさねた, ごつごつの柱. 上に平らな帽子の岩.
+    当たり判定は氷の柱と同じ(半径 2.0・高さ 26)."""
+    parts = []
+    y = -1.0
+    bands = [("canyon_dark", 5.0, 2.6), ("canyon_red", 6.0, 2.3), ("canyon_cream", 3.0, 2.0), ("canyon_red", 5.0, 1.9),
+             ("canyon_dark", 3.0, 1.6), ("canyon_red", 4.0, 1.5)]
+    for sw, hgt, r in bands:
+        v, t = geo.cylinder(7, 2, r * (1 + (rng.random() - 0.5) * 0.15), r * 0.92, hgt)
+        v[:, 0] += (rng.random(len(v)) - 0.5) * 0.4
+        v[:, 2] += (rng.random(len(v)) - 0.5) * 0.4
+        v[:, 1] += y
+        parts.append(_faceted(v, t, sw, y + hgt, base=y))
+        y += hgt
+    cv, ct = capped_cylinder(7, 1, 2.7, 2.4, 1.6)
+    cv[:, 1] += y
+    parts.append(_faceted(cv, ct, "canyon_cream", y + 1.6, base=y))
+    return geo.merge(parts)
+
+
 def tree_meta(rng) -> Part:
     """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
     h = 13.0 + rng.random() * 3.0
@@ -1363,6 +1386,8 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return tree_meta(rng)
     if name == "Chalet":
         return chalet(rng)
+    if name == "Hoodoo":
+        return hoodoo(rng)
     if name == "GoldenGate":
         return golden_gate(rng)
     if name == "Pagoda":
@@ -1428,6 +1453,7 @@ PROP_INFO = {
     "Haussmann": dict(shadow=0.0, spacing=999.0, height=24.0),
     "Pagoda": dict(shadow=0.0, spacing=999.0, height=34.0),
     "GoldenGate": dict(shadow=0.0, spacing=999.0, height=84.0),
+    "Hoodoo": dict(shadow=0.0, spacing=999.0, height=27.0),
     "ArcTriomphe": dict(shadow=0.0, spacing=999.0, height=24.5),
     "EiffelTower": dict(shadow=0.0, spacing=999.0, height=240.0),
     "Balloon": dict(shadow=0.0, spacing=999.0, height=5.0),
@@ -1439,6 +1465,6 @@ PROP_INFO = {
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
 PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
                 "House", "TreeMeta", "ClassroomWing", "CourtyardWing", "Haussmann", "ArcTriomphe", "EiffelTower",
-                "Balloon", "Pagoda", "GoldenGate"}
+                "Balloon", "Pagoda", "GoldenGate", "Hoodoo"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}

@@ -342,10 +342,12 @@ class Layout:
                 base_y = self.ground(float(q[0]), float(q[2])) - 0.5
                 self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=2.0,
                                            top=round(base_y + 26.0, 2), bottom=round(base_y - 2.0, 2)))
-                self.extra_props.append(["IceSpike", lib_pick("IceSpike"), round(float(q[0]), 2), round(base_y, 2),
+                spike = "Hoodoo" if self.f.get("landmark") == "grandcanyon" else "IceSpike"
+                self.extra_props.append([spike, lib_pick(spike), round(float(q[0]), 2), round(base_y, 2),
                                          round(float(q[2]), 2), round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
                 # 柱の反対がわに輪(どちらへよければいいか分かるように).
-                self.add_ring(self.point(z, -side * 5.0, self.base - 2.0), z, 2.6, "normal", shape="diamond", slide=False)
+                self.add_ring(self.point(z, -side * 5.0, self.base - 2.0), z, 2.6, "normal",
+                              shape=None if self.f.get("landmark") == "grandcanyon" else "diamond", slide=False)
             z -= 55.0 + rng.random() * 25.0
             k += 1
 

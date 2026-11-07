@@ -309,7 +309,8 @@ final class CourseScene {
         feather.roughness = .init(floatLiteral: 0.8)
         feather.faceCulling = .none
         var snow = PhysicallyBasedMaterial()
-        snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1) : .white)
+        // 転がるもの: 雪の谷では雪玉(白), グランドキャニオン(kind = "icecanyon")では赤茶色の岩.
+        snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.62, green: 0.38, blue: 0.26, alpha: 1) : .white)
         snow.roughness = .init(floatLiteral: 0.95)
         for o in world.data.obstacles {
             switch o.model {

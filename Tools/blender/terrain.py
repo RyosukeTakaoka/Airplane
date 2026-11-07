@@ -215,7 +215,15 @@ class Terrain:
         bed = -2.4 * (1 - np.clip(a / w_r, 0, 1) ** 2) - 0.25
         bank_h = 0.15 + np.clip((a - w_r) / bank, 0, 1) * 0.9
         t = np.clip((a - wall_start) / wall_w, 0, 1)
-        if deep:
+        if deep and self.c.features.get("landmark") == "grandcanyon":
+            # グランドキャニオン: 高くて, 段々になった崖(地層ごとに, 平らな棚と急な崖がくり返す).
+            rim = rim * 1.9
+            sm = t * t * (3 - 2 * t)
+            steps = sm * 6.0
+            terrace = (np.floor(steps) + common.smoothstep(0.55, 1.0, steps - np.floor(steps))) / 6.0
+            wall = 1.0 + (rim - 1.0) * np.minimum(terrace, sm * 1.15 + 0.02)
+            wall += (self.noise(self.n_fine, x, z, 40.0) - 0.5) * 5.0 * np.sin(np.pi * t)
+        elif deep:
             t = t ** 1.25
             wall = 1.0 + (rim - 1.0) * (t * t * (3 - 2 * t))
             # 岩のゴツゴツ.
@@ -529,6 +537,11 @@ def rock_texture(course: CourseDef, size: int = 512) -> np.ndarray:
     t = np.clip(0.25 + bands * 0.28 + big * 0.45 + (fine - 0.5) * 0.3, 0, 1)
     out = dark[None, None, :] * (1 - t[..., None]) + rock[None, None, :] * t[..., None]
     out *= (1 - crack[..., None] * 0.35)
+    if "rock_light" in pal:
+        # 白っぽい地層の帯(グランドキャニオンの石灰岩・砂岩).
+        light = lin(pal["rock_light"])
+        band2 = common.smoothstep(0.62, 0.84, np.sin((v * 4 + big * 0.22) * 2 * np.pi + 1.3) * 0.5 + 0.5)
+        out = out * (1 - band2[..., None] * 0.75) + light[None, None, :] * band2[..., None] * 0.75
     # 上向きの縁(段の上面)を少し明るく.
     edge = np.clip(np.roll(strata, 2, 0) - strata, 0, 1)
     out *= (1 + edge[..., None] * 0.35)
