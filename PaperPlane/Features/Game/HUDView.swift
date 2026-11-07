@@ -26,6 +26,9 @@ struct HUDView: View {
             if let d = hud.chaser {
                 ChaserWarning(distance: d).padding(.top, 6)
             }
+            if let n = hud.ringsNeeded {
+                RingsNeeded(count: n).padding(.top, 6)
+            }
             Spacer()
             HStack(alignment: .bottom) {
                 SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft,
@@ -169,6 +172,24 @@ struct ChaserWarning: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(Capsule().fill(distance < 25 ? Theme.coral : Color(red: 0.45, green: 0.55, blue: 0.75)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
+    }
+}
+
+/// ボスの区間: あと何個ゲートをくぐればいいか.
+struct RingsNeeded: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: count == 0 ? "checkmark.circle.fill" : "circle.circle.fill")
+                .font(.system(size: 20, weight: .bold))
+            Text(count == 0 ? "ゲート OK!" : "ゲート あと \(count) こ").font(Theme.font(20)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(count == 0 ? Theme.leaf : Color(red: 0.55, green: 0.18, blue: 0.62)))
         .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
     }
 }

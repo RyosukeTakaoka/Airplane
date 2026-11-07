@@ -86,7 +86,9 @@ struct Autopilot {
             target = gp - vec(g.f).normalized() * clamp(dist * 0.45, 0, 28)
         } else if let i = next {
             let ring = session.world.data.rings[i]
-            let rp = ring.position(at: session.time)
+            // 動くゲートは, 着くころの位置をねらう.
+            let arrive = session.time + (ring.position(at: session.time) - s.position).length / max(s.speed, 1)
+            let rp = ring.position(at: arrive)
             let dist = (rp - s.position).length
             // リングの手前(進入の線の上)をねらう. 近づくほどリングそのものへ.
             target = rp - ring.facing * clamp(dist * 0.45, 0, 28)
@@ -113,7 +115,12 @@ struct Autopilot {
             let tq = session.time + d / max(s.speed, 1)
             if let i = world.obstacleHit(at: q, scale: 1.25, time: tq) {
                 let o = world.data.obstacles[i]
-                if o.shape == "capsule" {
+                if o.shape == "capsule", session.tuning.autoAltitude {
+                    // 左右だけのとき: 倒れた木の, 短い方のはしへ(木のない側へ)よける.
+                    let a = vec(o.a ?? o.p), b = vec(o.b ?? o.p)
+                    let mid = (a + b) * 0.5
+                    dodgeTurn = (s.position - mid).dot(right) > 0 ? 1 : -1
+                } else if o.shape == "capsule" {
                     // 倒れた木・アーチの上の石: 上か下へ.
                     dodgePitch = s.position.y > o.p[1] ? 0.9 : -0.7
                 } else {
@@ -177,7 +184,7 @@ func fly(in world: CourseWorld, pilot: Autopilot? = Autopilot(), power: Float = 
 }
 
 /// チェックポイントからやり直しながら, ワールドの最後まで飛ぶ. (セッション, 失敗した回数).
-func flyWorld(_ world: CourseWorld, pilot: Autopilot = Autopilot(), tuning: FlightTuning = .standard,
+func flyWorld(_ world: CourseWorld, pilot: Autopilot = Autopilot(), tuning: FlightTuning = FlightTuning(autoAltitude: true),
               maxTime: Float = 900) -> (GameSession, Int) {
     var session = GameSession(spec: .carpet, world: world, tuning: tuning)
     _ = session.launch(power: 0.8)

@@ -170,20 +170,31 @@ struct FlightModel {
 
         // 上がりすぎ防止: 天井より上では揚力が弱まる.
         let ceiling = field.ceiling(at: s.position)
-        let ceilingFade = 1 - smoothstep(ceiling - 8, ceiling + 6, s.position.y) * 0.6
+        let ceilingFade = 1 - smoothstep(ceiling - 2, ceiling + 3, s.position.y) * 0.95
 
         let q = airspeed * airspeed
         let liftMagnitude = spec.liftFactor * q * cl * turnAssist * ceilingFade
         let liftDir = (basis.up - flow * basis.up.dot(flow)).normalized(or: .up)
         var dragMagnitude = (spec.parasiticDrag + spec.inducedDrag * cl * cl) * q
         if stalled { dragMagnitude += tuning.stallDrag * q }
-        if airspeed > spec.maxSpeed { dragMagnitude += (airspeed - spec.maxSpeed) * 0.6 }
+        let maxSpeed = spec.maxSpeed * tuning.speedScale
+        if airspeed > maxSpeed { dragMagnitude += (airspeed - maxSpeed) * 0.6 }
 
         var accel = liftDir * liftMagnitude - flow * dragMagnitude + Vec3(0, -Self.gravity, 0)
+        // 天井より上: 上へ進んでいるぶんを, やさしく押しもどす(勢いで天井をつきぬけないように).
+        let over = s.position.y - ceiling
+        if over > 0, s.velocity.y > 0 { accel.y -= min(over * 3, 12) + s.velocity.y * 1.5 }
 
         // 曲がるときのグリップ: 傾けた方へ, 横に少し引っぱる(速くても曲がりきれるように. アーケードらしい操作感).
         let side = basis.right.horizontal.normalized(or: .right)
-        accel += side * (sin(s.bank) * Self.gravity * 0.6 * authority)
+        // (速いときは, 同じ大きさの円で曲がれるように, 速さの倍率の 2 乗だけ強くする.)
+        accel += side * (sin(s.bank) * Self.gravity * 0.6 * authority * tuning.speedScale * tuning.speedScale)
+
+        // 左右だけの操作: いつも速く飛べるように, 前へ押しつづける(上下で速さを調整できないので).
+        if tuning.autoAltitude {
+            let want = maxSpeed * 0.93
+            if airspeed < want { accel += basis.forward * min((want - airspeed) * 0.6, 5) }
+        }
 
         // 魔法の押す力: 巡航より遅いときだけ, 前へ少し押す(やさしいほど強い).
         if tuning.magicThrust > 0 {
@@ -232,7 +243,7 @@ struct FlightModel {
     func applyBoost(_ s: inout FlightState, amount: Float) {
         s.velocity += s.basis.forward * amount
         let speed = s.velocity.length
-        let cap = spec.maxSpeed * 1.05
+        let cap = spec.maxSpeed * tuning.speedScale * 1.05
         if speed > cap { s.velocity *= cap / speed }
         s.isStalled = false
     }

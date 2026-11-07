@@ -459,6 +459,38 @@ final class BossMechanicTests: XCTestCase {
         XCTAssertGreaterThan(s2.chaserDistance ?? 0, 20)
     }
 
+    /// ボスの大きなゲート: くぐると「あと何こ」がへる. 外すと失敗.
+    func testRequiredGate() {
+        var gate = CourseData.Ring(p: [0, 40, -150], f: [0, 0, -1], r: 5, kind: "boost")
+        gate.required = true
+        let sec = CourseData.Section(title: "ボス", zStart: 1, zEnd: -3000, checkpoint: .init(p: [0, 40, 0], f: [0, 0, -1]),
+                                     targetTime: 60, hint: nil, boss: .init(title: "ボス", kind: "gates", chaser: nil))
+        var through = GameSession(spec: .carpet, world: flatWorld(startHeight: 40, rings: [gate], sections: [sec]),
+                                  tuning: FlightTuning(autoAltitude: false))
+        XCTAssertEqual(through.requiredGatesLeft, 1)
+        _ = through.launch(power: 1)
+        var t: Float = 0
+        while through.state.position.z > -170 && !through.isOver && t < 20 {
+            // まっすぐ, 同じ高さで飛ぶ(ゲートの真ん中を通る).
+            let pitch = clamp((40 - through.state.position.y) * 0.08 - through.state.velocity.y * 0.15, -1, 1)
+            _ = through.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: pitch)); t += 1 / 60
+        }
+        XCTAssertFalse(through.isFailed)
+        XCTAssertEqual(through.requiredGatesLeft, 0)
+
+        var off = gate
+        off.p = [25, 40, -150]
+        var miss = GameSession(spec: .carpet, world: flatWorld(startHeight: 40, rings: [off], sections: [sec]),
+                               tuning: FlightTuning(autoAltitude: false))
+        _ = miss.launch(power: 1)
+        t = 0
+        while !miss.isOver && t < 20 {
+            let pitch = clamp((40 - miss.state.position.y) * 0.08 - miss.state.velocity.y * 0.15, -1, 1)
+            _ = miss.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: pitch)); t += 1 / 60
+        }
+        XCTAssertEqual(miss.phase, .failed(.missedGate))
+    }
+
     func testVortexSpinsAround() {
         let vortex = CourseData.WindZone(z0: 0, z1: 0, v: [0, 0, 0], center: [0, 0, -100], radius: 40, spin: 8)
         let w = flatWorld(winds: [vortex])

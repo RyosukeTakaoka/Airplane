@@ -8,6 +8,11 @@ struct CourseWorld: WindField {
     private let gust: SmoothNoise
     /// 進行方向に一定に吹く弱い風.
     let prevailingWind: Vec3
+    /// 飛ぶ高さの道すじ(z, 高さ). 輪・ゲートの高さをつないだもの. z が大きい順.
+    /// 「左右だけ」の操作では, じゅうたんはこの高さを自動で飛ぶ. 上下も操作するときは, この少し上が天井.
+    let lane: [SIMD2<Float>]
+    /// 天井: 道すじの高さより, これより上へは上がれない(m).
+    static let ceilingAboveLane: Float = 8
 
     init(data: CourseData, ground: Heightfield, far: Heightfield? = nil) {
         self.data = data
@@ -18,6 +23,27 @@ struct CourseWorld: WindField {
         // 追い風ぎみの弱い横風(コースごとに少し違う).
         let side: Float = data.id.count.isMultiple(of: 2) ? 0.6 : -0.6
         self.prevailingWind = Vec3(side, 0, -0.4)
+        var pts: [SIMD2<Float>] = [SIMD2(data.start.p[2], data.start.p[1])]
+        for r in data.rings where r.branch == nil { pts.append(SIMD2(r.p[2], r.p[1])) }
+        for g in data.gates ?? [] { pts.append(SIMD2(g.p[2], g.p[1])) }
+        pts.append(SIMD2(data.finish.p[2], data.finish.p[1]))
+        self.lane = pts.sorted { $0.x > $1.x }
+    }
+
+    /// 道すじの高さ(輪と輪のあいだは, なめらかにつなぐ).
+    func laneHeight(z: Float) -> Float {
+        guard let first = lane.first, let last = lane.last else { return 0 }
+        if z >= first.x { return first.y }
+        if z <= last.x { return last.y }
+        var lo = 0, hi = lane.count - 1
+        while hi - lo > 1 {
+            let mid = (lo + hi) / 2
+            if lane[mid].x > z { lo = mid } else { hi = mid }
+        }
+        let a = lane[lo], b = lane[hi]
+        let t = (a.x - z) / max(a.x - b.x, 0.01)
+        let s = t * t * (3 - 2 * t)
+        return a.y + (b.y - a.y) * s
     }
 
     // MARK: - 道筋
@@ -149,7 +175,7 @@ struct CourseWorld: WindField {
                 guard r < radius, r > 0.5 else { continue }
                 let k = 1 - smoothstep(radius * 0.6, radius, r)
                 let tangent = Vec3(0, 1, 0).cross(d / r)
-                w += tangent * ((zone.spin ?? 6) * k) - (d / r) * (1.2 * k)
+                w += tangent * ((zone.spin ?? 6) * k) - (d / r) * (0.5 * k)
                 continue
             }
             let hi = max(zone.z0, zone.z1), lo = min(zone.z0, zone.z1)
@@ -167,9 +193,11 @@ struct CourseWorld: WindField {
         return w.horizontal.length > 1.5 ? w.horizontal : nil
     }
 
+    /// 天井: 道すじの高さの少し上. ここより上では揚力がほとんど無くなり, 上がれない
+    /// (高く飛んで, 仕掛けを全部とびこえられないように).
     func ceiling(at position: Vec3) -> Float {
-        // 道の高さ(川の水面など)が上がっていくコースでも, 上がれる余地を残す.
-        max(data.start.p[1] + 26, pathPoint(z: position.z).waterY + 50)
+        guard lane.count > 1 else { return max(data.start.p[1] + 26, pathPoint(z: position.z).waterY + 50) }
+        return laneHeight(z: position.z) + Self.ceilingAboveLane
     }
 
     /// 道から外れすぎていて, 注意を出すべきか.

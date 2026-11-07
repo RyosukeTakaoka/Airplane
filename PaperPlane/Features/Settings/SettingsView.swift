@@ -45,6 +45,13 @@ struct SettingsView: View {
                             }
                         }
                         LabelTab(text: "そうさ")
+                        Toggle(isOn: $bindable.settings.verticalControl) {
+                            VStack(alignment: .leading) {
+                                Text("上下も操作する").font(Theme.font(17))
+                                Text("オフ: 左右だけ(高さはコースに合わせて自動). オン: 上下も. 高すぎる所へは上がれません")
+                                    .font(Theme.font(12, .bold)).opacity(0.6)
+                            }
+                        }
                         Picker("操作", selection: $bindable.settings.controlMode) {
                             ForEach(GameSettings.ControlMode.allCases) { Text($0.label).tag($0) }
                         }

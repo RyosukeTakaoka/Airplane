@@ -11,7 +11,7 @@ final class CourseBalanceTests: XCTestCase {
     func testWorldsArePlayable() throws {
         for id in allCourseIDs {
             let world = try loadWorld(id)
-            let idle = fly(in: world, pilot: nil)
+            let idle = fly(in: world, pilot: nil, tuning: FlightTuning(autoAltitude: true))
             let (s, fails) = flyWorld(world)
             let sections = s.results.sorted { $0.index < $1.index }
             let times = sections.map { String(format: "%.0f", $0.time) }.joined(separator: "/")
@@ -34,12 +34,27 @@ final class CourseBalanceTests: XCTestCase {
         }
     }
 
+    /// 上下も操作するとき: 天井より上へは上がれない(高く飛んで仕掛けをとびこえられない).
+    func testCannotFlyOverEverything() throws {
+        let world = try loadWorld("valley")
+        var s = GameSession(spec: .carpet, world: world)
+        _ = s.launch(power: 1)
+        var highest: Float = -1000
+        for _ in 0..<(60 * 20) {
+            _ = s.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: 1))
+            if s.isOver { break }
+            highest = max(highest, s.state.position.y - world.laneHeight(z: s.state.position.z))
+        }
+        print("highest above lane: \(highest) m")
+        XCTAssertLessThan(highest, CourseWorld.ceilingAboveLane + 4)
+    }
+
     /// むずかしい(前の紙飛行機と同じきびしさ)は, ふつうより失敗が多い.
     func testHardIsHarder() throws {
         let world = try loadWorld("valley")
         let (_, normalFails) = flyWorld(world)
-        let (_, hardFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .hard))
-        let (_, easyFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .easy))
+        let (_, hardFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .hard, autoAltitude: true))
+        let (_, easyFails) = flyWorld(world, pilot: Autopilot(aggressiveness: 1.4), tuning: FlightTuning(difficulty: .easy, autoAltitude: true))
         print("valley fails: easy=\(easyFails) normal=\(normalFails) hard=\(hardFails)")
         XCTAssertLessThanOrEqual(easyFails, hardFails)
     }
