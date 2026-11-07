@@ -23,7 +23,7 @@ import common
 import geo
 from geo import Part
 
-ATLAS_CELLS = 8
+ATLAS_CELLS = 16
 
 # (名前, sRGB の色). 並び順がマスの番号になる.
 SWATCHES = [
@@ -95,11 +95,36 @@ SWATCHES = [
     # パリ.
     ("roof_zinc", (0.54, 0.59, 0.65)),
     ("iron", (0.46, 0.37, 0.29)),
+    # 模様のあるマス(窓のガラス: わく・さん・空のうつりこみ). build_atlas で絵を描く.
+    ("tex_window", (0.20, 0.22, 0.27)),
+    ("stone_paris_b", (0.86, 0.81, 0.71)),
+    ("stone_paris_c", (0.91, 0.88, 0.80)),
+    ("downpipe", (0.48, 0.46, 0.44)),
 ]
+TEXTURED = {"tex_window"}
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
 
-def build_atlas(path: str, size: int = 256) -> None:
+def _paint_window(cell: int) -> np.ndarray:
+    """窓の絵(下が画像の下). 明るいわく, 十字のさん, 上ほど空がうつる濃い青のガラス, ななめの光."""
+    yy, xx = np.mgrid[0:cell, 0:cell] / (cell - 1)
+    top = 1.0 - yy                                     # 1 = 窓の上
+    frame = np.array((0.93, 0.92, 0.89))
+    glass = np.array((0.15, 0.18, 0.23))[None, None, :] * (1 - top[..., None] * 0.2) \
+        + np.array((0.42, 0.52, 0.66))[None, None, :] * (top[..., None] ** 1.6) * 0.75
+    streak = np.exp(-((xx - top * 0.8 - 0.05) / 0.07) ** 2) * 0.22
+    glass = glass + streak[..., None]
+    b = 0.09
+    is_frame = (xx < b) | (xx > 1 - b) | (yy < b) | (yy > 1 - b) | (np.abs(xx - 0.5) < 0.035) \
+        | (np.abs(top - 0.62) < 0.03)
+    img = np.where(is_frame[..., None], frame[None, None, :], glass)
+    # わくの内がわの影.
+    inner = ((xx > b) & (xx < b + 0.04)) | ((yy > b) & (yy < b + 0.04))
+    img = np.where((inner & ~is_frame)[..., None], img * 0.6, img)
+    return np.clip(img, 0, 1)
+
+
+def build_atlas(path: str, size: int = 1024) -> None:
     """色見本画像. 1 マスの中は下(暗い)→上(明るい)のなめらかな変化."""
     cell = size // ATLAS_CELLS
     img = np.zeros((size, size, 3))
@@ -115,8 +140,31 @@ def build_atlas(path: str, size: int = 256) -> None:
         block = np.broadcast_to(block, (cell, cell, 3)).copy()
         y0 = (ATLAS_CELLS - 1 - cy) * cell  # UV の v は下が 0 なので, 下の段から詰める
         block *= (0.96 + noise[y0:y0 + cell, cx * cell:(cx + 1) * cell, None] * 0.08)
+        if _name in TEXTURED:
+            block = _paint_window(cell)
         img[y0:y0 + cell, cx * cell:(cx + 1) * cell] = block
     common.write_png(path, img)
+
+
+def tex_uv(name: str, inset: float = 0.04):
+    """模様のあるマスの UV のはし (u0, v0, u1, v1). 左下が (u0, v0)."""
+    i = SWATCH_INDEX[name]
+    cx, cy = i % ATLAS_CELLS, i // ATLAS_CELLS
+    return ((cx + inset) / ATLAS_CELLS, (cy + inset) / ATLAS_CELLS,
+            (cx + 1 - inset) / ATLAS_CELLS, (cy + 1 - inset) / ATLAS_CELLS)
+
+
+def _tex_quad(p0, p1, p2, p3, name, normal) -> Part:
+    """模様のマスを, 4 点の板いっぱいに貼る(p0 = 左下, p1 = 右下, p2 = 右上, p3 = 左上)."""
+    u0, v0, u1, v1 = tex_uv(name)
+    v = np.array([p0, p1, p2, p3], float)
+    uv = np.array([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+    t = np.array([(0, 1, 2), (0, 2, 3)])
+    fn = np.cross(v[1] - v[0], v[2] - v[0])
+    if np.dot(fn, np.asarray(normal, float)) < 0:
+        t = t[:, ::-1]
+    n = geo.normalize(np.asarray(normal, float)[None, :].repeat(6, 0).astype(float))
+    return Part(v[t.ravel()], np.arange(6).reshape(2, 3), n, uv[t.ravel()])
 
 
 def swatch_uv(name: str, shade: np.ndarray) -> np.ndarray:
@@ -587,8 +635,20 @@ def _quad(p0, p1, p2, p3, swatch, normal, shade=0.5) -> Part:
 def _window(cx, cy, w, h, z, side, swatch="window", arch=False) -> Part:
     """壁(z = 一定の面)に貼る窓. side = +1 なら +z を向く. arch なら上が半円."""
     zz = z + side * 0.05
-    parts = [_quad((cx - w / 2, cy - h / 2, zz), (cx + w / 2, cy - h / 2, zz), (cx + w / 2, cy + h / 2, zz),
-                   (cx - w / 2, cy + h / 2, zz), swatch, (0, 0, side), 0.45)]
+    if swatch == "window":
+        # 窓: わくとガラスの絵を貼り, 下に石の窓台をつける.
+        parts = [_tex_quad((cx - w / 2, cy - h / 2, zz), (cx + w / 2, cy - h / 2, zz), (cx + w / 2, cy + h / 2, zz),
+                           (cx - w / 2, cy + h / 2, zz), "tex_window", (0, 0, side))]
+        if h > 0.8 and not arch:
+            ys = cy - h / 2 - 0.02
+            zo = zz + side * 0.2
+            parts.append(_quad((cx - w / 2 - 0.15, ys, zz), (cx + w / 2 + 0.15, ys, zz), (cx + w / 2 + 0.15, ys, zo),
+                               (cx - w / 2 - 0.15, ys, zo), "wall_base", (0, 1, 0), 0.85))
+            parts.append(_quad((cx - w / 2 - 0.15, ys - 0.14, zo), (cx + w / 2 + 0.15, ys - 0.14, zo),
+                               (cx + w / 2 + 0.15, ys, zo), (cx - w / 2 - 0.15, ys, zo), "wall_base", (0, 0, side), 0.6))
+    else:
+        parts = [_quad((cx - w / 2, cy - h / 2, zz), (cx + w / 2, cy - h / 2, zz), (cx + w / 2, cy + h / 2, zz),
+                       (cx - w / 2, cy + h / 2, zz), swatch, (0, 0, side), 0.45)]
     if arch:
         seg = 6
         top = cy + h / 2
@@ -683,6 +743,14 @@ def _hall_body(rng, W, D, eave, ridge, floors=3, portico_at=0.0, spacing=3.8, bi
         for side in (-1, 1):
             parts.append(_mission_gable(D, eave, ridge, side * W / 2, side))
     fh = (eave - 1.6) / floors                       # 1 階ぶんの高さ
+    # 1 階の上の帯と, 雨どい(たての管). ドローンの映像の校舎のように.
+    parts.append(_box(-W / 2 - 0.1, W / 2 + 0.1, 1.0 + fh - 0.15, 1.0 + fh + 0.1, -D / 2 - 0.1, D / 2 + 0.1,
+                      "wall_base", 0.55, 0.75))
+    for x in np.arange(-W / 2 + 1.2, W / 2, 13.0):
+        for side in (-1, 1):
+            zz = side * (D / 2 + 0.12)
+            parts.append(_box(float(x) - 0.09, float(x) + 0.09, 0.0, eave - 0.3, zz - 0.09, zz + 0.09, "downpipe",
+                              0.4, 0.7))
     n = int((W - 6.0) // spacing)
     xs = (np.arange(n) - (n - 1) / 2) * spacing
     door_w = 7.5 if big_entrance else 5.0
@@ -933,9 +1001,20 @@ def haussmann(rng) -> Part:
     1 階は石の店, 2 階と 5 階に鉄のバルコニー, 屋根には小さな窓と煙突."""
     W, D = 30.0, 14.0
     e, top = 19.5, 24.0
+    stone = str(rng.choice(["wall_cream", "stone_paris_b", "stone_paris_c"]))
     parts = [_box(-W / 2, W / 2, -1.5, 4.5, -D / 2, D / 2, "wall_base", 0.45, 0.75),
-             _box(-W / 2, W / 2, 4.5, e, -D / 2, D / 2, "wall_cream", 0.55, 0.98),
-             _box(-W / 2 - 0.3, W / 2 + 0.3, e - 0.5, e, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.6, 0.8)]
+             _box(-W / 2, W / 2, 4.5, e, -D / 2, D / 2, stone, 0.55, 0.98),
+             _box(-W / 2 - 0.3, W / 2 + 0.3, e - 0.5, e, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.6, 0.8),
+             _box(-W / 2 - 0.2, W / 2 + 0.2, 4.3, 4.8, -D / 2 - 0.2, D / 2 + 0.2, "wall_base", 0.6, 0.85)]
+    # 階と階のあいだの, 細い石の帯.
+    for y in (7.5, 10.5, 13.5, 16.5):
+        parts.append(_box(-W / 2 - 0.08, W / 2 + 0.08, y - 0.12, y + 0.08, -D / 2 - 0.08, D / 2 + 0.08, stone, 0.5, 0.7))
+    # 1 階の石積みの横のみぞ.
+    for side in (-1, 1):
+        for y in np.arange(0.6, 4.2, 0.75):
+            zz = side * (D / 2 + 0.02)
+            parts.append(_quad((-W / 2, y, zz), (W / 2, y, zz), (W / 2, y + 0.07, zz), (-W / 2, y + 0.07, zz),
+                               "rock_dark", (0, 0, side), 0.5))
     # マンサード屋根: 急な下の面と, 平らな上.
     ins = 2.6
     v = [(-W / 2, e, D / 2), (W / 2, e, D / 2), (W / 2, e, -D / 2), (-W / 2, e, -D / 2),
@@ -1013,6 +1092,16 @@ def eiffel_tower(rng) -> Part:
     for sx, sz in legs:
         for (y0, r0, w0), (y1, r1, w1) in zip(prof, prof[1:]):
             parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    # 足のあいだの筋かい(ななめの鉄骨)と, 横のはり.
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0, _), (y1, r1, _) in zip(prof, prof[1:]):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.6, 0.55, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.6, 0.55, iron))
+        for y, r in ((22.0, 36.0), (44.0, 27.0)):
+            br.append(_beam((-r, y, r), (r, y, r), 0.7, 0.7, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
     # 足のあいだの大きなアーチ(4 面).
     for side in range(4):
         ang = side * math.pi / 2
