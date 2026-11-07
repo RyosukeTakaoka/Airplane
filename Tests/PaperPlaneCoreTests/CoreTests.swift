@@ -64,8 +64,8 @@ final class CourseDataTests: XCTestCase {
         XCTAssertEqual(hf.cols, 201)
         XCTAssertEqual(hf.cell, 3.2, accuracy: 1e-4)
         XCTAssertEqual(hf.minX, -320, accuracy: 0.01)
-        // 川の中心は両岸より低い.
-        let z: Float = -400
+        // 川の中心は両岸より低い(ワールド 1 は, はじめがキャンパスの台地. 川は 2 つめの区間から).
+        let z: Float = -1800
         let center = world.pathPoint(z: z).x
         XCTAssertLessThan(hf.height(x: center, z: z), hf.height(x: center + 60, z: z))
         XCTAssertLessThan(hf.height(x: center, z: z), hf.height(x: center - 60, z: z))
@@ -76,9 +76,9 @@ final class CourseDataTests: XCTestCase {
     func testRiverWaterFollowsPath() throws {
         let world = try loadWorld("countryside")
         // 下流ほど水面が低い.
-        XCTAssertLessThan(world.waterHeight(z: -1500), world.waterHeight(z: -100))
+        XCTAssertLessThan(world.waterHeight(z: -2500), world.waterHeight(z: -1300))
         // 川の中心では水面が地面より上(=水がある).
-        let z: Float = -800
+        let z: Float = -1800
         let x = world.pathPoint(z: z).x
         XCTAssertGreaterThan(world.waterHeight(z: z), world.groundHeight(x: x, z: z))
         XCTAssertEqual(world.surface(at: Vec3(x, 0, z)), .water)
@@ -489,6 +489,19 @@ final class BossMechanicTests: XCTestCase {
             _ = miss.advance(by: 1 / 60, input: FlightInput(turn: 0, pitch: pitch)); t += 1 / 60
         }
         XCTAssertEqual(miss.phase, .failed(.missedGate))
+    }
+
+    /// 建物の箱: 回した向きのとおりに当たる. 屋根より上は当たらない.
+    func testBoxObstacle() {
+        // 横 20 m・奥行 6 m の建物を, 横が z の向きになるように置く(長い向きが z).
+        let box = CourseData.Obstacle(p: [0, 0, -100], r: 11, top: 12, shape: "box", a: [10, 3], b: [0, 1],
+                                      bottom: -2, move: nil, model: nil)
+        XCTAssertTrue(box.contains(Vec3(0, 5, -108), scale: 1))      // 長い向き(z)に 8 m: 中
+        XCTAssertFalse(box.contains(Vec3(5, 5, -100), scale: 1))     // 横(x)に 5 m: 外(奥行の半分は 3 m)
+        XCTAssertFalse(box.contains(Vec3(0, 13, -100), scale: 1))    // 屋根より上
+        // やさしいと, ふちが少しだけ小さくなる(9.7 m は外, 9 m は中).
+        XCTAssertFalse(box.contains(Vec3(0, 5, -109.7), scale: 0.82))
+        XCTAssertTrue(box.contains(Vec3(0, 5, -109), scale: 0.82))
     }
 
     func testVortexSpinsAround() {

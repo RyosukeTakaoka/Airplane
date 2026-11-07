@@ -32,7 +32,7 @@ class CourseDef:
     id: str
     title: str               # 画面に出す名前
     subtitle: str
-    kind: str                # 地形の種類: river / coast / valley / lake / clouds
+    kind: str                # 地形の種類: river / coast / valley / lake / clouds / campus(関学)
     sky: SkyPalette
     sun_azimuth: float
     sun_elevation: float
@@ -55,24 +55,26 @@ class CourseDef:
 COURSES: list[CourseDef] = [
     CourseDef(
         id="countryside",
-        title="はるの川",
-        subtitle="桜の咲く川の谷をぬける",
-        kind="river",
+        title="関学の空",
+        subtitle="時計台と甲山. ここから旅が始まる",
+        kind="campus",
         sky=SkyPalette(zenith=(0.27, 0.55, 0.93), horizon=(0.80, 0.90, 0.99), cloud_cover=0.56),
-        sun_azimuth=140.0, sun_elevation=52.0,
+        sun_azimuth=140.0, sun_elevation=50.0,
         sun_color=(1.0, 0.97, 0.90), sun_intensity=9000, ambient_intensity=1.0,
-        fog_color=(0.76, 0.86, 0.96), fog_start=90, fog_end=900,
+        # 遠くの甲山が, 時計台の向こうに見えるように, 霧はうすめ.
+        fog_color=(0.78, 0.86, 0.95), fog_start=320, fog_end=4200,
         seed=11,
         palette=dict(
-            grass_a=(0.43, 0.70, 0.25), grass_b=(0.60, 0.80, 0.30), grass_dry=(0.74, 0.78, 0.38),
-            rock=(0.55, 0.55, 0.56), rock_dark=(0.38, 0.39, 0.42), sand=(0.80, 0.76, 0.62),
-            bed_shallow=(0.30, 0.72, 0.70), bed_deep=(0.08, 0.42, 0.50),
-            flowers=[(1.0, 0.75, 0.85), (1.0, 0.95, 0.55), (0.95, 0.40, 0.45), (1.0, 1.0, 1.0)],
+            grass_a=(0.43, 0.68, 0.27), grass_b=(0.58, 0.78, 0.32), grass_dry=(0.72, 0.76, 0.40),
+            rock=(0.58, 0.56, 0.54), rock_dark=(0.40, 0.39, 0.40), sand=(0.80, 0.76, 0.64),
+            bed_shallow=(0.30, 0.70, 0.68), bed_deep=(0.08, 0.40, 0.48),
+            flowers=[(1.0, 0.78, 0.86), (1.0, 0.95, 0.60), (1.0, 1.0, 1.0)],
         ),
-        props=[("TreeSakura", 1.0), ("TreeRound", 0.7), ("Bush", 0.9), ("RockA", 0.25)],
-        backdrop=dict(color_low=(0.62, 0.74, 0.80), color_high=(0.42, 0.58, 0.68), height=(60, 150), snow=False),
-        sections=[("桜のトンネル", "指でなぞって, 輪をくぐろう"), ("虹の輪の川", "真ん中を通ると パーフェクト!"),
-                  ("花びらの谷", "青い輪は ブースト!")],
+        props=[("TreeSakura", 1.0), ("TreeRound", 0.9), ("Bush", 0.7)],
+        backdrop=dict(color_low=(0.58, 0.70, 0.66), color_high=(0.40, 0.54, 0.52), height=(80, 200), snow=False),
+        sections=[("中央芝生と時計台", "指を左右になぞって, 輪をくぐろう. 時計台の横をぬけるよ"),
+                  ("仁川の桜並木", "真ん中を通ると パーフェクト!"),
+                  ("甲山のふもと", "青い輪は ブースト!")],
         features=dict(shape="rainbow", gems=12, gem_kind="gem", easy=True),
     ),
     CourseDef(

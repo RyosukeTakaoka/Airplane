@@ -155,6 +155,16 @@ struct CourseData: Codable, Equatable {
                 let ab = pb - pa
                 let t = clamp((q - pa).dot(ab) / max(ab.lengthSquared, 1e-6), 0, 1)
                 return (q - (pa + ab * t)).lengthSquared < rr * rr
+            case "box":
+                // 建物: 横に回した箱. a = [横の半分, 奥行の半分], b = 横の向き [x, z].
+                // やさしいほど, まわりを少しだけ小さくする(最大でも数十 cm. 見た目と大きくずれない).
+                let hw = a?[0] ?? r, hd = (a?.count ?? 0) > 1 ? a![1] : r
+                let dx = q.x - p[0], dz = q.z - p[2]
+                let cx = b?[0] ?? 1, cz = (b?.count ?? 0) > 1 ? b![1] : 0
+                let u = dx * cx + dz * cz, w = -dx * cz + dz * cx
+                let shrink = (1 - scale) * 4 - margin
+                guard abs(u) < hw - shrink, abs(w) < hd - shrink else { return false }
+                return q.y < top + margin && q.y > (bottom ?? -10_000)
             default:
                 let dx = q.x - p[0], dz = q.z - p[2]
                 guard dx * dx + dz * dz < rr * rr else { return false }

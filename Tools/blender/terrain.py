@@ -14,6 +14,7 @@ import math
 import bpy  # noqa: F401
 import numpy as np
 
+import campus
 import common
 from course_defs import CourseDef
 
@@ -71,6 +72,8 @@ class Terrain:
 
     def path_x(self, z: np.ndarray) -> np.ndarray:
         """飛ぶ道(川)の中心の x. ゆるい S 字に曲がる."""
+        if self.c.kind == "campus":
+            return campus.path_x(z)
         p = self.phase
         amp = 40.0 if self.c.kind != "clouds" else 44.0
         x = (amp * np.sin(z / 820.0 * 2 * math.pi + p[0])
@@ -86,9 +89,10 @@ class Terrain:
         "jungle": dict(w=(12.0, 4.0), rim=(13.0, 7.0), wall=(12.0, 8.0), deep=False, hills=16.0),
         "savanna": dict(w=(11.0, 5.0), rim=(4.5, 3.0), wall=(22.0, 12.0), deep=False, hills=8.0),
         "icecanyon": dict(w=(11.0, 3.0), rim=(28.0, 12.0), wall=(20.0, 10.0), deep=True, hills=18.0),
+        "campus": dict(w=(8.0, 3.0), rim=(campus.PLATEAU, 3.0), wall=(11.0, 6.0), deep=False, hills=8.0),
     }
     # 下流へ下がる割合(1 m 進むと何 m 下がるか).
-    SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026}
+    SLOPE = {"river": 0.028, "valley": 0.034, "jungle": 0.022, "savanna": 0.012, "icecanyon": 0.026, "campus": 0.010}
 
     def base_level(self, z: np.ndarray) -> np.ndarray:
         """川の水面の高さ(下流ほど低い). 海と湖では 0 のまま."""
@@ -103,6 +107,10 @@ class Terrain:
     def ref_level(self, z) -> np.ndarray:
         """飛ぶ高さの基準: 水のあるコースは水面, 無いコースは道の上の地面."""
         z = np.asarray(z, float)
+        if self.c.kind == "campus":
+            # キャンパスの台地の上は地面, 谷になってからは水面.
+            h, _ = self.height(self.path_x(z), z)
+            return np.maximum(self.base_level(z), h)
         if self.has_water() or self.c.kind == "clouds":
             return self.base_level(z)
         h, _ = self.height(self.path_x(z), z)
@@ -120,6 +128,8 @@ class Terrain:
         x = np.asarray(x, float)
         z = np.asarray(z, float)
         kind = self.c.kind
+        if kind == "campus":
+            return self._campus(x, z)
         if kind in self.RIVER_STYLE:
             return self._river(x, z, self.RIVER_STYLE[kind])
         if kind == "forest":
@@ -175,6 +185,26 @@ class Terrain:
         prof = np.where(a < w_r, bed, np.where(a < wall_start, bank_h, wall + hills))
         h = level + prof + self._edge_mountains(x, z, self.c.backdrop["height"])
         water = level + 0.0
+        return h, water
+
+    def _campus(self, x, z):
+        """関学: 平らな台地(キャンパスと住宅地) → 仁川の谷. 右の奥に甲山, 左の遠くに六甲の山なみ."""
+        style = self.RIVER_STYLE["campus"]
+        h, water = self._river(x, z, style)
+        edge = self._edge_mountains(x, z, self.c.backdrop["height"])
+        h = h - edge                                   # 山なみは, あとで左右の高さを変えて足す
+        level = self.base_level(z)
+        d = x - self.path_x(z)
+        a = np.abs(d)
+        # 台地: キャンパスの中は真っ平ら. 外は少しだけ波うつ.
+        roll = (self.noise(self.n_big, x, z, 420.0) - 0.45) * 5.0 * common.smoothstep(170.0, 320.0, a)
+        flat = level + campus.PLATEAU + roll
+        fill = campus.plateau_fill(z)
+        h = fill * flat + (1 - fill) * h
+        # 甲山(谷の中にははみ出さない).
+        h = h + campus.kabuto(x, z) * common.smoothstep(28.0, 260.0, a)    # なだらかに(崖にならないように)
+        # 六甲の山なみ: 左(-x)の遠くは高く, 右は低い(大阪の平野).
+        h = h + edge * np.where(d < 0, 0.9, 0.3)
         return h, water
 
     def _path_wave(self, z, amp: float) -> np.ndarray:
@@ -380,6 +410,9 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
         lap = (np.roll(H, 3, 0) + np.roll(H, -3, 0) + np.roll(H, 3, 1) + np.roll(H, -3, 1) - 4 * H)
         cavity = np.clip(lap * 0.06, 0, 0.35)[..., None]
         out = out * (1 - cavity)
+
+    if c.kind == "campus":
+        out = campus.paint_overlay(out, X, Z, H, col, n_fine, n_mid, detail)
 
     # 雲の影(ゆっくり大きなまだら).
     cs = common.smoothstep(0.62, 0.74, terrain.noise(terrain.n_big, X + 3000, Z, 420.0))[..., None]
