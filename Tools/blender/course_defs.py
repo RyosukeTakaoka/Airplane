@@ -82,13 +82,15 @@ COURSES: list[CourseDef] = [
     ),
     CourseDef(
         id="coast",
-        title="あおい海辺",
-        subtitle="崖と岩の柱のあいだを飛ぶ",
+        place="アメリカ・サンフランシスコ",
+        title="ゴールデンゲートブリッジ",
+        subtitle="赤い大きな橋の下を くぐりぬけろ",
         kind="coast",
         sky=SkyPalette(zenith=(0.18, 0.50, 0.92), horizon=(0.78, 0.92, 1.0), cloud_cover=0.60),
         sun_azimuth=-120.0, sun_elevation=48.0,
         sun_color=(1.0, 0.98, 0.93), sun_intensity=9500, ambient_intensity=1.05,
-        fog_color=(0.80, 0.91, 0.99), fog_start=110, fog_end=800,
+        # 橋が遠くから見えるように, 霧は少しうすめ.
+        fog_color=(0.82, 0.90, 0.98), fog_start=150, fog_end=1500,
         seed=23,
         palette=dict(
             grass_a=(0.40, 0.66, 0.28), grass_b=(0.55, 0.74, 0.32), grass_dry=(0.78, 0.76, 0.45),
@@ -98,9 +100,10 @@ COURSES: list[CourseDef] = [
         ),
         props=[("TreePalm", 1.0), ("Bush", 0.8), ("RockA", 0.6), ("RockB", 0.6)],
         backdrop=dict(color_low=(0.66, 0.80, 0.88), color_high=(0.50, 0.66, 0.78), height=(40, 110), snow=False),
-        sections=[("白い砂浜", "岩の柱にぶつからないように"), ("岩の柱の道", "左右に大きく よけよう"),
-                  ("崖の上昇気流", "崖ぞいの風で 高く上がれる")],
-        features=dict(zigzag=5.0, birds=[(0, 320.0, 3), (1, 220.0, 5), (2, 170.0, 6)], winds=[(2, 0.1, 0.9, 3.0)],
+        sections=[("白い砂浜", "岩の柱にぶつからないように. 前に赤い橋!"),
+                  ("ゴールデンゲートの下", "橋の塔のあいだ, 橋げたの下をくぐろう"),
+                  ("海ぞいの横風", "風に流されないように")],
+        features=dict(landmark="goldengate", zigzag=5.0, birds=[(0, 320.0, 3), (1, 220.0, 5), (2, 170.0, 6)], winds=[(2, 0.1, 0.9, 3.0)],
                       gems=14, gem_kind="gem"),
     ),
     CourseDef(

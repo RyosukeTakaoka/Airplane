@@ -102,6 +102,8 @@ SWATCHES = [
     ("downpipe", (0.48, 0.46, 0.44)),
     ("vermilion", (0.82, 0.25, 0.16)),
     ("roof_copper", (0.30, 0.33, 0.32)),
+    ("gg_orange", (0.78, 0.25, 0.14)),
+    ("asphalt", (0.30, 0.30, 0.32)),
 ]
 TEXTURED = {"tex_window"}
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
@@ -1199,6 +1201,55 @@ def pagoda(rng) -> Part:
     return geo.merge(parts)
 
 
+def golden_gate(rng) -> Part:
+    """ゴールデンゲートブリッジのような赤い吊り橋(横 x が橋の向き. 原点は道の中心の水面).
+    塔は x = ±58(高さ 84), 橋げたは高さ 27〜31・奥行 ±8, 左はし -250・右はし +470."""
+    import goldengate as gg
+    parts = []
+    o = "gg_orange"
+    y0, y1 = gg.DECK
+    x0, x1 = gg.SPAN
+    # 橋げた(上は道路, 横は赤いはり, 下はトラス).
+    parts.append(_box(x0, x1, y1 - 0.4, y1, -gg.DECK_HALF, gg.DECK_HALF, "asphalt", 0.5, 0.7))
+    parts.append(_box(x0, x1, y0, y1 - 0.4, -gg.DECK_HALF, -gg.DECK_HALF + 0.6, o, 0.45, 0.8))
+    parts.append(_box(x0, x1, y0, y1 - 0.4, gg.DECK_HALF - 0.6, gg.DECK_HALF, o, 0.45, 0.8))
+    parts.append(_box(x0, x1, y0, y0 + 0.4, -gg.DECK_HALF, gg.DECK_HALF, o, 0.4, 0.6))
+    for x in range(int(x0), int(x1), 8):
+        for zs in (-1, 1):
+            z = zs * (gg.DECK_HALF - 0.3)
+            parts.append(_beam((x, y0, z), (x + 8, y1 - 0.4, z), 0.12, 0.12, o, 0.35, 0.6))
+    for zs in (-1, 1):                                     # 手すり
+        z = zs * (gg.DECK_HALF + 0.05)
+        parts.append(_box(x0, x1, y1, y1 + 1.1, z - 0.05, z + 0.05, o, 0.6, 0.8))
+    # 2 本の塔(足が 2 本. 横の門形のはりが 4 段).
+    for tx in (-gg.TOWER_X, gg.TOWER_X):
+        for zs in (-1, 1):
+            z = zs * (gg.DECK_HALF + 1.6)
+            parts.append(_beam((tx, -6.0, z), (tx, gg.TOWER_TOP, z), 2.6, 1.9, o, 0.4, 0.9))
+        for yb in (y1 + 6.0, 50.0, 66.0, gg.TOWER_TOP - 3.0):
+            parts.append(_box(tx - 1.6, tx + 1.6, yb - 1.4, yb + 1.4, -gg.DECK_HALF - 1.6, gg.DECK_HALF + 1.6, o,
+                              0.45, 0.85))
+        parts.append(_box(tx - 4.0, tx + 4.0, -6.0, 2.0, -gg.DECK_HALF - 5.0, gg.DECK_HALF + 5.0, "rock", 0.4, 0.7))
+    # 太い主ケーブル(まん中は下がる)と, たてのつり下げケーブル.
+    def cable_y(x):
+        if -gg.TOWER_X <= x <= gg.TOWER_X:
+            u = x / gg.TOWER_X
+            return y1 + 2.5 + (gg.TOWER_TOP - 2.0 - y1 - 2.5) * u * u
+        end = x0 if x < 0 else x1
+        tx = -gg.TOWER_X if x < 0 else gg.TOWER_X
+        u = (x - end) / (tx - end)
+        return y1 + 1.0 + (gg.TOWER_TOP - 2.0 - y1 - 1.0) * u ** 1.6
+    xs = list(range(int(x0), int(x1) + 1, 6))
+    for zs in (-1, 1):
+        z = zs * (gg.DECK_HALF + 1.6)
+        for xa, xb in zip(xs, xs[1:]):
+            parts.append(_beam((xa, cable_y(xa), z), (xb, cable_y(xb), z), 0.45, 0.45, o, 0.5, 0.8))
+        for x in xs[1:-1:2]:
+            if cable_y(x) - y1 > 1.5:
+                parts.append(_beam((x, y1, z), (x, cable_y(x), z), 0.07, 0.07, o, 0.5, 0.7))
+    return geo.merge(parts)
+
+
 def tree_meta(rng) -> Part:
     """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
     h = 13.0 + rng.random() * 3.0
@@ -1312,6 +1363,8 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return tree_meta(rng)
     if name == "Chalet":
         return chalet(rng)
+    if name == "GoldenGate":
+        return golden_gate(rng)
     if name == "Pagoda":
         return pagoda(rng)
     if name == "Haussmann":
@@ -1374,6 +1427,7 @@ PROP_INFO = {
     "Chalet": dict(shadow=4.0, spacing=36.0, height=10.0),
     "Haussmann": dict(shadow=0.0, spacing=999.0, height=24.0),
     "Pagoda": dict(shadow=0.0, spacing=999.0, height=34.0),
+    "GoldenGate": dict(shadow=0.0, spacing=999.0, height=84.0),
     "ArcTriomphe": dict(shadow=0.0, spacing=999.0, height=24.5),
     "EiffelTower": dict(shadow=0.0, spacing=999.0, height=240.0),
     "Balloon": dict(shadow=0.0, spacing=999.0, height=5.0),
@@ -1385,6 +1439,6 @@ PROP_INFO = {
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
 PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
                 "House", "TreeMeta", "ClassroomWing", "CourtyardWing", "Haussmann", "ArcTriomphe", "EiffelTower",
-                "Balloon", "Pagoda"}
+                "Balloon", "Pagoda", "GoldenGate"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}

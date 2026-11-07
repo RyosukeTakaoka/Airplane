@@ -16,6 +16,7 @@ import numpy as np
 
 import campus
 import common
+import goldengate
 import paris
 from course_defs import CourseDef
 
@@ -54,6 +55,8 @@ class Terrain:
                 r = 7 + rng.random() * 6
                 gap = r + 4 + 22 + rng.random() * (6 if k % 2 == 0 else 16)
                 zz = float(z) + rng.normal() * 20     # 先に前後の位置を決めて, その場所の道からはかる
+                if course.features.get("landmark") == "goldengate" and abs(zz - goldengate.BRIDGE_Z) < goldengate.STACK_CLEAR:
+                    continue                           # 橋のまわりには, 岩の柱を立てない
                 x = float(self.path_x(np.array([zz]))[0]) + (-gap if k % 2 == 0 else gap)
                 self.stacks.append((x, zz, r, 18 + rng.random() * 16))
         if course.kind == "lake":
@@ -308,6 +311,13 @@ class Terrain:
             wob = (self.noise(self.n_fine, x, z, 14.0) - 0.5) * 3.0
             pillar = sh * common.smoothstep(r + 3.0, r - 1.0, dist + wob) + (self.noise(self.n_fine, x, z, 8.0) - 0.5) * 1.5
             h = np.maximum(h, np.where(dist < r + 4, pillar - 1.0, -100))
+        if self.c.features.get("landmark") == "goldengate":
+            # 橋の右はしを受ける, 沖の岬.
+            dz = np.asarray(z, float) - goldengate.BRIDGE_Z
+            dx = x - (self.path_x(np.full_like(np.asarray(z, float), goldengate.BRIDGE_Z)) + goldengate.HEADLAND_X + 60.0)
+            head = 46.0 * common.smoothstep(150.0, 60.0, np.hypot(dx * 0.8, dz * 0.6)) \
+                + (self.noise(self.n_mid, x, z, 60.0) - 0.5) * 6.0
+            h = np.maximum(h, np.where(head > 1.0, head, -100.0))
         land = np.clip(-e / 600.0, 0, 1)
         h = h + self._edge_mountains(x, z, self.c.backdrop["height"]) * land
         return h, np.zeros_like(h)

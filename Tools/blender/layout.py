@@ -19,6 +19,7 @@ import math
 import numpy as np
 
 import campus
+import goldengate
 import paris
 import props
 from course_defs import CourseDef
@@ -148,6 +149,8 @@ class Layout:
             self._campus()
         if self.f.get("landmark") == "paris":
             self._paris()
+        if self.f.get("landmark") == "goldengate":
+            self._golden_gate()
         self._rings()
         self._birds()
         self._fix_rings()
@@ -474,6 +477,27 @@ class Layout:
                                        bottom=round(gy - 2.0, 2), shape="box",
                                        a=[round(b["hw"], 2), round(b["hd"], 2)],
                                        b=[round(b["dir"][0], 4), round(b["dir"][1], 4)]))
+
+    def _golden_gate(self):
+        """道を横切る吊り橋: 塔(2 本)と橋げたの当たり判定. 橋の下に, ブーストの輪."""
+        import goldengate as gg
+        z = gg.BRIDGE_Z
+        r = self.right(z)
+        c = np.array([self.px(z), 0.0, z])
+        yaw = -math.atan2(r[2], r[0])
+        self.extra_props.append(["GoldenGate", 0, round(float(c[0]), 2), 0.0, round(float(c[2]), 2), round(yaw, 3),
+                                 1.0, 1.0, 1.0])
+        d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+        for tx in (-gg.TOWER_X, gg.TOWER_X):
+            q = c + r * tx
+            self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=12.0,
+                                       top=gg.TOWER_TOP, bottom=-10.0, shape="box", a=[3.0, gg.DECK_HALF + 3.0], b=d))
+        mid = (gg.SPAN[0] + gg.SPAN[1]) / 2
+        q = c + r * mid
+        half = (gg.SPAN[1] - gg.SPAN[0]) / 2
+        self.obstacles.append(dict(p=[round(float(q[0]), 2), 0.0, round(float(q[2]), 2)], r=round(half, 1),
+                                   top=gg.DECK[1] + 1.2, bottom=gg.DECK[0], shape="box", a=[half, gg.DECK_HALF], b=d))
+        self.add_ring(self.point(z, 0.0, self.base - 1.0), z, 2.8, "boost", slide=False)
 
     def _arch_paris(self, z):
         """パリ: 凱旋門のような石の門. 門の中(近道)と, 外を回る道."""
