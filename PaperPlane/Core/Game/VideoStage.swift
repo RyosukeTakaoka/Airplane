@@ -216,7 +216,8 @@ struct VideoStageSession {
             guard !hits.contains(i), !misses.contains(i) else { continue }
             let d = (SIMD2(t.x, t.y) - position)
             let dist = (d * d).sum().squareRoot()
-            if dist <= t.r * hitScale + Self.carpetRadius * 0.5 {
+            // 輪に触れただけでも「くぐった」(輪より少し大きく + じゅうたんの大きさ).
+            if dist <= t.r * 1.25 * hitScale + Self.carpetRadius {
                 hits.insert(i)
                 let boost = t.kind == "boost"
                 score += (boost ? 120 : 60) + combo.hit()

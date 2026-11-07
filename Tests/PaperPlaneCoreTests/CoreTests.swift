@@ -354,6 +354,9 @@ final class RingTrackerTests: XCTestCase {
     func testEdgeAndMiss() {
         var t = RingTracker(rings: [ring])
         XCTAssertEqual(t.update(from: Vec3(1.8, 10, -49), to: Vec3(1.8, 10, -51)), [.passed(index: 0, perfect: false, boost: false)])
+        // 輪に触れただけ(輪の外がわ)でも, くぐったことになる.
+        var touch = RingTracker(rings: [ring])
+        XCTAssertEqual(touch.update(from: Vec3(3.4, 10, -49), to: Vec3(3.4, 10, -51)), [.passed(index: 0, perfect: false, boost: false)])
         var m = RingTracker(rings: [ring])
         XCTAssertEqual(m.update(from: Vec3(5, 10, -49), to: Vec3(5, 10, -51)), [.missed(index: 0)])
     }

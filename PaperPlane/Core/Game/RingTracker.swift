@@ -18,8 +18,10 @@ struct RingTracker: Equatable {
 
     /// 真ん中近く(半径のこの割合以内)を通ると「パーフェクト」.
     static let perfectRatio: Float = 0.38
-    /// 当たり判定はリングの見た目より少しだけ小さくする(縁をかすった時は外れ).
-    static let hitRatio: Float = 0.93
+    /// 当たり判定は, リングの見た目より大きくする: 輪に触れただけでも「くぐった」.
+    /// (半径の 1.25 倍 + じゅうたんの横はばの半分. じゅうたんのはしが輪にかかれば取れる.)
+    static let hitRatio: Float = 1.25
+    static let carpetMargin: Float = 0.6
 
     init(rings: [CourseData.Ring]) { self.rings = rings }
 
@@ -37,7 +39,7 @@ struct RingTracker: Equatable {
             let t = da / (da - db)
             let hit = a + (b - a) * t
             let dist = (hit - c).length
-            if dist <= ring.r * Self.hitRatio {
+            if dist <= ring.r * Self.hitRatio + Self.carpetMargin {
                 collected.insert(i)
                 results.append(.passed(index: i, perfect: dist <= ring.r * Self.perfectRatio, boost: ring.isBoost))
             } else if dist < (ring.branch == nil ? 60 : 14) {
