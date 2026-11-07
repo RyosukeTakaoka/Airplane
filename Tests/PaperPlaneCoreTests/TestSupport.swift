@@ -115,7 +115,11 @@ struct Autopilot {
             let tq = session.time + d / max(s.speed, 1)
             if let i = world.obstacleHit(at: q, scale: 1.25, time: tq) {
                 let o = world.data.obstacles[i]
-                if o.shape == "capsule", session.tuning.autoAltitude {
+                if o.shape == "box" {
+                    // 建物: 道のまん中の方へ戻る(人もそうする).
+                    let mid = world.pathPoint(z: q.z)
+                    dodgeTurn = (Vec3(mid.x, 0, q.z) - s.position).dot(right) > 0 ? 1 : -1
+                } else if o.shape == "capsule", session.tuning.autoAltitude {
                     // 左右だけのとき: 倒れた木の, 短い方のはしへ(木のない側へ)よける.
                     let a = vec(o.a ?? o.p), b = vec(o.b ?? o.p)
                     let mid = (a + b) * 0.5

@@ -19,6 +19,7 @@ import math
 import numpy as np
 
 import campus
+import paris
 import props
 from course_defs import CourseDef
 from terrain import Terrain
@@ -145,6 +146,8 @@ class Layout:
         self._hazards()
         if self.c.kind == "campus":
             self._campus()
+        if self.f.get("landmark") == "paris":
+            self._paris()
         self._rings()
         self._birds()
         self._fix_rings()
@@ -324,7 +327,8 @@ class Layout:
                     up = self.base + (rng.random() - 0.3) * 6.0
                     q = self.point(z + side * 12.0, lat, up)
                     self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=2.0, top=0.0, shape="sphere"))
-                    self.extra_props.append(["StoneFloat", lib_pick("StoneFloat"), round(float(q[0]), 2),
+                    name = "Balloon" if self.f.get("landmark") == "paris" else "StoneFloat"
+                    self.extra_props.append([name, lib_pick(name), round(float(q[0]), 2),
                                              round(float(q[1]), 2), round(float(q[2]), 2),
                                              round(rng.random() * 6.28, 3), 1.0, 1.0, 1.0])
             # 氷の柱(氷の谷): 谷の中に, 左右交互に.
@@ -460,7 +464,44 @@ class Layout:
         self.add_ring(self.point(tz, campus.TOWER_PASS_X, campus.TOWER_PASS_UP), tz, 2.8, "boost", slide=False)
         self.add_ring(self.point(tz - 58.0, -5.0, 15.0), tz - 58.0, 2.8, "normal", slide=False)
 
+    def _paris(self):
+        """パリ: 大通りの両がわの石の建物の当たり判定(箱)."""
+        blds = paris.buildings(self.t, self.L, np.random.default_rng(self.c.seed + 77))
+        for b in paris.boxes(blds):
+            gy = self.ground(b["x"], b["z"])
+            self.obstacles.append(dict(p=[round(b["x"], 2), round(gy, 2), round(b["z"], 2)],
+                                       r=round(math.hypot(b["hw"], b["hd"]), 2), top=round(gy + b["top"], 2),
+                                       bottom=round(gy - 2.0, 2), shape="box",
+                                       a=[round(b["hw"], 2), round(b["hd"], 2)],
+                                       b=[round(b["dir"][0], 4), round(b["dir"][1], 4)]))
+
+    def _arch_paris(self, z):
+        """パリ: 凱旋門のような石の門. 門の中(近道)と, 外を回る道."""
+        r = self.right(z)
+        c = np.array([self.px(z), 0.0, z])
+        gy = self.ground(float(c[0]), float(c[2])) - 0.3
+        yaw = -math.atan2(r[2], r[0])
+        self.extra_props.append(["ArcTriomphe", 0, round(float(c[0]), 2), round(gy, 2), round(float(c[2]), 2),
+                                 round(yaw, 3), 1.0, 1.0, 1.0])
+        d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+        hx_in, hx, hz = 4.69, 9.4, 3.5
+        for side in (-1, 1):
+            q = c + r * (side * (hx_in + hx) / 2)
+            self.obstacles.append(dict(p=[round(float(q[0]), 2), round(gy, 2), round(float(q[2]), 2)],
+                                       r=round(math.hypot((hx - hx_in) / 2, hz), 2), top=round(gy + 24.5, 2),
+                                       bottom=round(gy - 2.0, 2), shape="box", a=[round((hx - hx_in) / 2, 2), hz], b=d))
+        self.obstacles.append(dict(p=[round(float(c[0]), 2), round(gy, 2), round(float(c[2]), 2)],
+                                   r=round(math.hypot(hx, hz), 2), top=round(gy + 24.5, 2), bottom=round(gy + 15.5, 2),
+                                   shape="box", a=[hx, hz], b=d))
+        inside = np.array([c[0], gy + 8.5, c[2]])
+        self.add_ring(inside, z, 2.2, "boost", branch=1)
+        self.add_gem(inside + self.forward(z) * 14.0)
+        outer = c + r * 20.0
+        self.add_ring(np.array([outer[0], gy + 8.5, outer[2]]), z, 2.7, "normal", branch=2)
+
     def _arch(self, z, k):
+        if self.f.get("landmark") == "paris":
+            return self._arch_paris(z)
         """石のアーチ(1.4 倍の大きさ). 飛ぶ高さで, 柱のあいだ(近道)か, 外がわを回るかをえらぶ."""
         S = 1.4
         r = self.right(z)

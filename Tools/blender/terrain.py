@@ -16,6 +16,7 @@ import numpy as np
 
 import campus
 import common
+import paris
 from course_defs import CourseDef
 
 INNER_HALF_WIDTH = 320.0   # 細かい地形の範囲(左右)
@@ -268,6 +269,10 @@ class Terrain:
         a = np.abs(x - self.path_x(z))
         floor = self._path_wave(z, 5.0)
         rolls = (self.noise(self.n_big, x, z, 340.0) - 0.4) * 18.0 + (self.noise(self.n_mid, x, z, 110.0) - 0.5) * 6.0
+        if self.c.features.get("landmark") == "paris":
+            # パリ: 平らな街(遠くだけ少し起伏).
+            floor = floor * 0.3
+            rolls = rolls * 0.08 * common.smoothstep(150.0, 400.0, a)
         h = floor + rolls * (0.3 + 0.7 * common.smoothstep(14.0, 120.0, a))
         h = h + self._edge_mountains(x, z, self.c.backdrop["height"])
         return h, np.full_like(h, -1000.0)
@@ -441,6 +446,8 @@ def paint(terrain: Terrain, X: np.ndarray, Z: np.ndarray, pixel_size: tuple[floa
 
     if c.kind == "campus":
         out = campus.paint_overlay(out, X, Z, H, col, n_fine, n_mid, detail)
+    if c.features.get("landmark") == "paris":
+        out = paris.paint_overlay(terrain, out, X, Z, n_fine, n_mid)
     if c.features.get("landmark") == "matterhorn":
         # マッターホルン: 黒っぽい岩の面に, ゆるいところだけ雪のすじ. 稜線は白い.
         horn = terrain._matterhorn(X, Z)

@@ -42,6 +42,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 import campus  # noqa: E402
+import paris  # noqa: E402
 import common  # noqa: E402
 import geo  # noqa: E402
 import layout as layout_mod  # noqa: E402
@@ -190,6 +191,11 @@ def accept_prop(terrain: Terrain, name: str, x, z, h, water, slope):
     d = np.abs(x - terrain.path_x(z))
     rel = h - terrain.base_level(z)
     ok = above > 0.8
+    if terrain.c.features.get("landmark") == "paris":
+        # パリ: 歩道の並木と, 街の奥(2 列目の建物より外)だけ.
+        walk = (d > paris.SIDEWALK[0] + 4.0) & (d < paris.SIDEWALK[1] - 1.5)
+        return ok & (slope < 0.4) & (walk | (d > paris.ROW2 + 14.0)) & ~paris.in_building_zone(terrain, x, z) \
+            if name != "TreeRound" else ok & (walk | (d > paris.ROW2 + 14.0))
     if kind == "campus":
         # 校舎・芝生・住宅地には生やさない. 桜は川の谷(崖の上)だけ. 甲山は森.
         w = ok & (slope < (0.5 if name == "Bush" else 0.9)) & (rel > 5.0) & ~campus.near_building(x, z, 5.0)
@@ -346,6 +352,34 @@ def campus_props(terrain: Terrain, seed: int, z_max: float, z_min: float):
     return placed, shadows
 
 
+def paris_seed(course: CourseDef) -> int:
+    return course.seed + 77
+
+
+def paris_props(terrain: Terrain, course: CourseDef, z_max: float, z_min: float):
+    """パリの石の建物(2 列)とエッフェル塔."""
+    blds = paris.buildings(terrain, course.length, np.random.default_rng(paris_seed(course)))
+    c = terrain.c
+    sun_az = math.radians(c.sun_azimuth)
+    sun_xz = np.array([math.sin(sun_az), -math.cos(sun_az)])
+    placed, shadows = [], []
+    for b in blds:
+        if not (z_min <= b["z"] < z_max):
+            continue
+        y = float(terrain.height(np.array([b["x"]]), np.array([b["z"]]))[0][0])
+        placed.append(["Haussmann", b["variant"], round(b["x"], 2), round(y - 0.3, 2), round(b["z"], 2),
+                       round(b["yaw"], 3), 1.0, round(b["sy"], 3), 1.0])
+        ax = np.array([math.cos(b["yaw"]), -math.sin(b["yaw"])])
+        off = -sun_xz * 6.0
+        for u in np.arange(-12.0, 13.0, 6.0):
+            shadows.append((b["x"] + ax[0] * u + off[0], b["z"] + ax[1] * u + off[1], 8.0, 0.45))
+    ex, ez = paris.eiffel(terrain)
+    if z_min <= ez < z_max:
+        y = float(terrain.height(np.array([ex]), np.array([ez]))[0][0])
+        placed.append(["EiffelTower", 0, round(ex, 2), round(y - 0.3, 2), round(ez, 2), 0.3, 1.0, 1.0, 1.0])
+    return placed, shadows
+
+
 def splat_shadows(tex: np.ndarray, shadows, x0: float, z_max: float, px: float, pz: float) -> None:
     """木の下の影を地面の画像に焼き込む(浮いて見えないように)."""
     h, w, _ = tex.shape
@@ -443,6 +477,10 @@ def build_course(course: CourseDef, lib: PropLibrary, skip_images: bool = False)
         placed += [p for p in lay.extra_props if z_min <= p[4] < z_max]
         if course.kind == "campus":
             more, more_shadows = campus_props(terrain, campus_rng_seed(course), z_max, z_min)
+            placed += more
+            shadows += more_shadows
+        if course.features.get("landmark") == "paris":
+            more, more_shadows = paris_props(terrain, course, z_max, z_min)
             placed += more
             shadows += more_shadows
         name = f"{course.id}_{i}"

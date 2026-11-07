@@ -92,6 +92,9 @@ SWATCHES = [
     ("chalet_wood", (0.44, 0.29, 0.19)),
     ("stone_white", (0.90, 0.89, 0.86)),
     ("roof_slate", (0.42, 0.42, 0.45)),
+    # パリ.
+    ("roof_zinc", (0.54, 0.59, 0.65)),
+    ("iron", (0.46, 0.37, 0.29)),
 ]
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCHES)}
 
@@ -902,6 +905,179 @@ def chalet(rng) -> Part:
     return geo.merge(parts)
 
 
+def _beam(p0, p1, w0, w1, swatch, lo=0.4, hi=0.8) -> Part:
+    """2 点をむすぶ, 先が細くなる四角い柱(鉄骨・はり). どの向きでも使える."""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    a = p1 - p0
+    a /= max(np.linalg.norm(a), 1e-6)
+    helper = np.array([0.0, 1.0, 0.0]) if abs(a[1]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    u = np.cross(a, helper)
+    u /= np.linalg.norm(u)
+    v = np.cross(a, u)
+    corners = [(1, 1), (1, -1), (-1, -1), (-1, 1)]
+    v0 = [p0 + (u * cu + v * cv) * w0 for cu, cv in corners]
+    v1 = [p1 + (u * cu + v * cv) * w1 for cu, cv in corners]
+    verts = np.array(v0 + v1)
+    t = []
+    for k in range(4):
+        j = (k + 1) % 4
+        t += [(k, j, 4 + j), (k, 4 + j, 4 + k)]
+    t += [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7)]
+    c = (p0 + p1) / 2
+    part = _shaded(verts, t, swatch, min(p0[1], p1[1]), max(p0[1], p1[1]) + 1e-3, lo, hi, center=c)
+    return part
+
+
+def haussmann(rng) -> Part:
+    """パリの石の建物(オスマン様式). 横 30・奥行 14・6 階・屋根(灰色のマンサード)のてっぺん 24 m. 正面は +z.
+    1 階は石の店, 2 階と 5 階に鉄のバルコニー, 屋根には小さな窓と煙突."""
+    W, D = 30.0, 14.0
+    e, top = 19.5, 24.0
+    parts = [_box(-W / 2, W / 2, -1.5, 4.5, -D / 2, D / 2, "wall_base", 0.45, 0.75),
+             _box(-W / 2, W / 2, 4.5, e, -D / 2, D / 2, "wall_cream", 0.55, 0.98),
+             _box(-W / 2 - 0.3, W / 2 + 0.3, e - 0.5, e, -D / 2 - 0.3, D / 2 + 0.3, "wall_base", 0.6, 0.8)]
+    # マンサード屋根: 急な下の面と, 平らな上.
+    ins = 2.6
+    v = [(-W / 2, e, D / 2), (W / 2, e, D / 2), (W / 2, e, -D / 2), (-W / 2, e, -D / 2),
+         (-W / 2 + ins, top, D / 2 - ins), (W / 2 - ins, top, D / 2 - ins), (W / 2 - ins, top, -D / 2 + ins),
+         (-W / 2 + ins, top, -D / 2 + ins)]
+    t = [(0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7), (4, 5, 6), (4, 6, 7)]
+    parts.append(_shaded(v, t, "roof_zinc", e, top, 0.45, 0.9, center=(0, e - 2.0, 0)))
+    cols = np.arange(-W / 2 + 2.2, W / 2 - 1.5, 3.0)
+    for side in (-1, 1):
+        for x in cols:
+            parts.append(_window(float(x), 2.2, 2.2, 3.0, side * D / 2, side, swatch="window", arch=True))
+            for f in range(5):
+                cy = 6.0 + f * 2.8
+                parts.append(_window(float(x), cy, 1.1, 1.9, side * D / 2, side))
+            # 屋根の小さな窓.
+            if int((x + W) / 3.0) % 2 == 0:
+                zz = side * (D / 2 - ins * 0.55)
+                parts.append(_box(float(x) - 0.55, float(x) + 0.55, e + 1.0, e + 3.0, zz - 0.5, zz + 0.5, "wall_cream",
+                                  0.6, 0.9))
+                parts.append(_window(float(x), e + 2.0, 0.6, 1.0, zz + side * 0.5, side))
+        # 鉄のバルコニー(2 階と 5 階).
+        for y in (6.9, 15.3):
+            zb = side * (D / 2 + 0.7)
+            parts.append(_box(-W / 2 + 0.6, W / 2 - 0.6, y - 1.4, y - 1.25, min(side * D / 2, zb), max(side * D / 2, zb),
+                              "wall_base", 0.5, 0.7))
+            parts.append(_box(-W / 2 + 0.6, W / 2 - 0.6, y - 1.25, y - 0.4, zb - 0.06, zb + 0.06, "clock_hand", 0.4, 0.5))
+    for x in (-W / 3, 0.0, W / 3):
+        parts.append(_box(x - 0.8, x + 0.8, top - 0.2, top + 2.2, -1.0, 1.0, "roof_tile", 0.5, 0.8))
+    return geo.merge(parts)
+
+
+def arc_triomphe(rng) -> Part:
+    """凱旋門のような, 大きな石の門. 門の中(近道)は横 ±4.7・高さ 15.5. 全体は横 ±9.4・高さ 24.5・奥行 ±3.5.
+    横 x が道を横切る向き. 当たり判定は layout.py の _arch(パリ)と同じ数字."""
+    hx_in, hx, hz, top_open, top = 4.69, 9.4, 3.5, 15.5, 24.5
+    band = 19.0                                     # 柱の上の帯の高さ
+    spring = top_open - hx_in                       # アーチの曲がり始め
+    parts = []
+    for sx in (-1, 1):
+        parts.append(_box(min(sx * hx_in, sx * hx), max(sx * hx_in, sx * hx), -1.5, band, -hz, hz, "wall_cream",
+                          0.5, 0.95))
+        # 柱の飾り(浮き彫りの板).
+        for zf in (-1, 1):
+            cx = sx * (hx_in + hx) / 2
+            parts.append(_window(cx, 8.5, 2.6, 5.0, zf * hz, zf, swatch="wall_base"))
+    # アーチの上の石(前と後ろの面, アーチの下の曲面).
+    seg = 12
+    for zf in (-1, 1):
+        for k in range(seg):
+            a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
+            p0 = (math.cos(a0) * hx_in, spring + math.sin(a0) * hx_in)
+            p1 = (math.cos(a1) * hx_in, spring + math.sin(a1) * hx_in)
+            parts.append(_quad((p0[0], p0[1], zf * hz), (p1[0], p1[1], zf * hz), (p1[0], band, zf * hz),
+                               (p0[0], band, zf * hz), "wall_cream", (0, 0, zf), 0.85))
+            parts.append(_quad((p0[0], p0[1], -hz), (p1[0], p1[1], -hz), (p1[0], p1[1], hz), (p0[0], p0[1], hz),
+                               "wall_base", (-(p0[0] + p1[0]), -(p0[1] + p1[1] - 2 * spring), 0), 0.55))
+    parts.append(_box(-hx, hx, band, band + 0.6, -hz - 0.3, hz + 0.3, "wall_base", 0.6, 0.8))
+    # 上の段(アティック)と, 上のふち.
+    parts.append(_box(-hx, hx, band + 0.6, top - 0.6, -hz, hz, "wall_cream", 0.6, 0.95))
+    parts.append(_box(-hx - 0.3, hx + 0.3, top - 0.6, top, -hz - 0.3, hz + 0.3, "wall_base", 0.6, 0.8))
+    for x in np.linspace(-hx + 1.2, hx - 1.2, 8):
+        for zf in (-1, 1):
+            parts.append(_window(float(x), band + 2.6, 0.8, 1.2, zf * hz, zf, swatch="wall_base"))
+    return geo.merge(parts)
+
+
+def eiffel_tower(rng) -> Part:
+    """エッフェル塔(高さ 240 m). 4 本の足 → 1 段目(58 m) → 2 段目(115 m) → 細い塔 → てっぺん."""
+    H = 240.0
+    parts = []
+    iron = "iron"
+    legs = [(sx, sz) for sx in (-1, 1) for sz in (-1, 1)]
+    # 足(下の部分): ゆるく曲がりながら内がわへ.
+    prof = [(0.0, 47.0, 5.0), (22.0, 36.0, 4.2), (44.0, 27.0, 3.6), (58.0, 22.0, 3.2)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof, prof[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    # 足のあいだの大きなアーチ(4 面).
+    for side in range(4):
+        ang = side * math.pi / 2
+        rot = geo.rot_y(ang)
+        pts = []
+        for k in range(13):
+            a = math.pi * k / 12
+            pts.append(np.array([math.cos(a) * 30.0, 22.0 + math.sin(a) * 24.0, 38.0]))
+        arch = [_beam(pts[k], pts[k + 1], 1.1, 1.1, iron) for k in range(12)]
+        parts.append(geo.transformed(geo.merge(arch), rot, (0, 0, 0)))
+    # 1 段目.
+    parts.append(_box(-27.0, 27.0, 57.0, 62.0, -27.0, 27.0, iron, 0.5, 0.8))
+    # 中の部分: 4 本の足が近づく + ななめの筋かい.
+    prof2 = [(62.0, 21.0, 2.8), (90.0, 15.0, 2.2), (115.0, 11.0, 1.8)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof2, prof2[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0), (y1, r1) in (((62.0, 21.0), (90.0, 15.0)), ((90.0, 15.0), (115.0, 11.0))):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.5, 0.5, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.5, 0.5, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
+    # 2 段目.
+    parts.append(_box(-14.0, 14.0, 115.0, 119.0, -14.0, 14.0, iron, 0.5, 0.8))
+    # 上の細い塔.
+    prof3 = [(119.0, 10.0, 1.4), (160.0, 6.5, 1.1), (200.0, 4.2, 0.9), (226.0, 3.0, 0.7)]
+    for sx, sz in legs:
+        for (y0, r0, w0), (y1, r1, w1) in zip(prof3, prof3[1:]):
+            parts.append(_beam((sx * r0, y0, sz * r0), (sx * r1, y1, sz * r1), w0, w1, iron))
+    for side in range(4):
+        rot = geo.rot_y(side * math.pi / 2)
+        br = []
+        for (y0, r0), (y1, r1) in zip([(p[0], p[1]) for p in prof3], [(p[0], p[1]) for p in prof3[1:]]):
+            br.append(_beam((-r0, y0, r0), (r1, y1, r1), 0.35, 0.3, iron))
+            br.append(_beam((r0, y0, r0), (-r1, y1, r1), 0.35, 0.3, iron))
+        parts.append(geo.transformed(geo.merge(br), rot, (0, 0, 0)))
+    parts.append(_box(-4.5, 4.5, 226.0, 232.0, -4.5, 4.5, iron, 0.5, 0.85))
+    parts.append(_beam((0, 232.0, 0), (0, H, 0), 0.6, 0.15, iron))
+    return geo.merge(parts)
+
+
+BALLOON_COLORS = [("roof_tile", "meta_light"), ("house_blue", "clock_face"), ("sakura", "clock_face"),
+                  ("leaf_light", "meta_light")]
+
+
+def balloon(rng, style: int) -> Part:
+    """気球. 中心(当たり判定の球, 半径 2.0)が原点. しま模様の球と, 下のかご."""
+    a, b = BALLOON_COLORS[style % len(BALLOON_COLORS)]
+    v, t = geo.icosphere(2)
+    v = v * np.array([2.3, 2.6, 2.3])
+    v[:, 1] += np.where(v[:, 1] < 0, v[:, 1] * 0.25, 0.0)      # 下がすぼまる形
+    tv = v[t]
+    ang = np.arctan2(tv.mean(1)[:, 2], tv.mean(1)[:, 0])
+    stripe = (np.floor((ang + math.pi) / (2 * math.pi) * 10) % 2) == 0
+    parts = [_shaded(v, t[stripe], a, -3.2, 2.6, 0.45, 0.98, center=(0, 0, 0)),
+             _shaded(v, t[~stripe], b, -3.2, 2.6, 0.45, 0.98, center=(0, 0, 0))]
+    parts.append(_box(-0.45, 0.45, -4.6, -3.8, -0.45, 0.45, "chalet_wood", 0.5, 0.8))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            parts.append(_beam((sx * 0.4, -3.8, sz * 0.4), (sx * 0.9, -2.9, sz * 0.9), 0.03, 0.03, "clock_hand"))
+    return geo.merge(parts)
+
+
 def tree_meta(rng) -> Part:
     """メタセコイア: 細長い円すい形の, 黄緑の木(校舎のそば)."""
     h = 13.0 + rng.random() * 3.0
@@ -1015,6 +1191,15 @@ def make_prop(name: str, rng, snowy: bool = False) -> Part:
         return tree_meta(rng)
     if name == "Chalet":
         return chalet(rng)
+    if name == "Haussmann":
+        return haussmann(rng)
+    if name == "ArcTriomphe":
+        return arc_triomphe(rng)
+    if name == "EiffelTower":
+        return eiffel_tower(rng)
+    if name == "Balloon":
+        balloon.counter = getattr(balloon, "counter", -1) + 1
+        return balloon(rng, balloon.counter)
     if name == "ClassroomWing":
         return classroom_wing(rng)
     if name == "CourtyardWing":
@@ -1064,6 +1249,10 @@ PROP_INFO = {
     "TreeMeta": dict(shadow=2.4, spacing=999.0, height=14.0),
     "ClassroomWing": dict(shadow=0.0, spacing=999.0, height=19.4),
     "Chalet": dict(shadow=4.0, spacing=36.0, height=10.0),
+    "Haussmann": dict(shadow=0.0, spacing=999.0, height=24.0),
+    "ArcTriomphe": dict(shadow=0.0, spacing=999.0, height=24.5),
+    "EiffelTower": dict(shadow=0.0, spacing=999.0, height=240.0),
+    "Balloon": dict(shadow=0.0, spacing=999.0, height=5.0),
     "CourtyardWing": dict(shadow=0.0, spacing=999.0, height=10.2),
     "ClockTower": dict(shadow=0.0, spacing=999.0, height=31.5),
     "House": dict(shadow=0.0, spacing=999.0, height=7.8),
@@ -1071,6 +1260,7 @@ PROP_INFO = {
 
 # 置き場所を地形が決める小物(ランダムには置かない). build_courses.py が障害物と一緒に置く.
 PLACED_PROPS = {"Log", "StoneArch", "StoneFloat", "IceSpike", "CampusHallLong", "CampusHallShort", "ClockTower",
-                "House", "TreeMeta", "ClassroomWing", "CourtyardWing"}
+                "House", "TreeMeta", "ClassroomWing", "CourtyardWing", "Haussmann", "ArcTriomphe", "EiffelTower",
+                "Balloon"}
 # 光る小物(アプリでは光る材質で描く).
 GLOW_PROPS = {"LanternGround"}
