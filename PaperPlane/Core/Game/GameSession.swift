@@ -216,6 +216,14 @@ struct GameSession {
         return currentSection.zStart + c.gap - c.speed * (sectionTime - c.delay)
     }
 
+    /// いまの区間の「かならずくぐるゲート」のうち, まだくぐっていない数(そういうゲートが無い区間は nil).
+    var requiredGatesLeft: Int? {
+        let range = currentSection.zEnd...currentSection.zStart
+        let idx = world.data.rings.indices.filter { world.data.rings[$0].required == true && range.contains(world.data.rings[$0].p[2]) }
+        guard !idx.isEmpty else { return nil }
+        return idx.filter { !rings.isCollected($0) }.count
+    }
+
     /// 雪崩までの距離(m). 小さいほど危ない.
     var chaserDistance: Float? {
         chaserZ.map { $0 - state.position.z }
@@ -326,6 +334,9 @@ struct GameSession {
         sectionTime += dt
         let before = state.position
         let wasStalled = state.isStalled
+        if tuning.autoAltitude, phase == .flying {
+            effectiveInput.pitch = autoPitch()
+        }
         model.step(&state, input: effectiveInput, wind: world, time: time, dt: dt)
 
         // リング.
@@ -341,6 +352,10 @@ struct GameSession {
             case .missed(let index):
                 combo.miss()
                 events.append(.ringMissed(index: index))
+                if world.data.rings[index].required == true {
+                    events += fail(.missedGate)
+                    return events
+                }
             }
         }
 
@@ -480,6 +495,21 @@ struct GameSession {
             }
         }
         return events
+    }
+
+    /// 「左右だけ」の操作のときの, 自動の上下: 道すじの高さ(地面より 3 m 以上上)へ, なめらかに近づける.
+    private func autoPitch() -> Float {
+        let p = state.position
+        // 少し先(0.4 秒後)の道すじの高さをねらう. 地面が上がってくるなら, 早めに(1.2 秒先まで見て)上がる.
+        let v = state.velocity.horizontal
+        var target = world.laneHeight(z: p.z + v.z * 0.4)
+        for k in 0...4 {
+            let q = p + v * (Float(k) * 0.3)
+            target = max(target, world.surfaceHeight(x: q.x, z: q.z) + 3.5 - Float(k) * 0.4)
+        }
+        let err = target - p.y
+        let wantVy = clamp(err * 1.4, -9, 11)
+        return clamp((wantVy - state.velocity.y) * 0.16 + err * 0.03, -1, 1)
     }
 
     private mutating func fail(_ reason: EndReason) -> [Event] {

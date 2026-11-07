@@ -30,6 +30,8 @@ struct CourseData: Codable, Equatable {
         var move: Motion?
         /// 分かれ道の番号. 同じ区間で番号のちがう輪は, どちらか一方しか通れない.
         var branch: Int?
+        /// かならずくぐる輪(ボスの動くゲートなど). 外を通ると失敗.
+        var required: Bool?
 
         var position: Vec3 { vec(p) }
         var facing: Vec3 { vec(f).normalized() }

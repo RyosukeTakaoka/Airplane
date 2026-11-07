@@ -187,7 +187,7 @@ struct LaunchPrompt: View {
                 .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: bounce)
             VStack(spacing: 6) {
                 Text("タップして, 飛びたとう!").font(Theme.font(26))
-                Text(controlMode == .drag ? "飛んだら, 指でなぞって操縦(はなすと, まっすぐ)" : "飛んだら, iPad を傾けて操縦")
+                Text(controlMode == .drag ? "飛んだら, 指を左右になぞって操縦(はなすと, まっすぐ)" : "飛んだら, iPad を左右に傾けて操縦")
                     .font(Theme.font(16, .bold))
                     .opacity(0.75)
                 Text("光るゲートをくぐって進もう. 宝石も集めてね")

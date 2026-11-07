@@ -34,10 +34,12 @@ struct GameSettings: Codable, Equatable {
     var turnFeel: TurnFeel = .normal
     /// 曲がる強さを, 最初に選んでもらったか.
     var hasChosenTurnFeel = false
+    /// 上下も自分で操作する(オフ = 左右だけ. 高さはコースに合わせて自動).
+    var verticalControl = false
     /// 全部のステージを, はじめから選べるようにする(ためしに遊ぶとき用. あとで「せってい」で切れる).
     var unlockAll = true
 
-    var tuning: FlightTuning { FlightTuning(difficulty: difficulty, turn: turnFeel) }
+    var tuning: FlightTuning { FlightTuning(difficulty: difficulty, turn: turnFeel, autoAltitude: !verticalControl) }
 
     private static let key = "PaperPlane.settings"
 
@@ -57,6 +59,7 @@ struct GameSettings: Codable, Equatable {
         turnFeel = try c.decodeIfPresent(TurnFeel.self, forKey: .turnFeel) ?? d.turnFeel
         hasChosenTurnFeel = try c.decodeIfPresent(Bool.self, forKey: .hasChosenTurnFeel) ?? d.hasChosenTurnFeel
         unlockAll = try c.decodeIfPresent(Bool.self, forKey: .unlockAll) ?? d.unlockAll
+        verticalControl = try c.decodeIfPresent(Bool.self, forKey: .verticalControl) ?? d.verticalControl
     }
 
     static func load() -> GameSettings {

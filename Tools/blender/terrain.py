@@ -48,9 +48,12 @@ class Terrain:
             # 陸寄り(e = 12〜22)と沖寄り(e = 50〜75)に交互に置くと, 柱のあいだを抜ける形になる.
             for k, z in enumerate(np.arange(-160, z_end, -135)):
                 # (じゅうたんが速くなったので, 柱は飛ぶ道から 20 m 以上はなす.)
-                e = 8 + rng.random() * 8 if k % 2 == 0 else 62 + rng.random() * 22
-                x = float(self.path_x(np.array([z]))[0]) - 35 + e
-                self.stacks.append((x, float(z) + rng.normal() * 20, 7 + rng.random() * 6, 18 + rng.random() * 16))
+                # 柱の太さ(半径)のぶんも足して, 柱のふちが道から 22 m 以上はなれるようにする.
+                r = 7 + rng.random() * 6
+                gap = r + 4 + 22 + rng.random() * (6 if k % 2 == 0 else 16)
+                zz = float(z) + rng.normal() * 20     # 先に前後の位置を決めて, その場所の道からはかる
+                x = float(self.path_x(np.array([zz]))[0]) + (-gap if k % 2 == 0 else gap)
+                self.stacks.append((x, zz, r, 18 + rng.random() * 16))
         if course.kind == "lake":
             for z in (-620.0, -1330.0):
                 x = float(self.path_x(np.array([z]))[0]) + rng.normal() * 30

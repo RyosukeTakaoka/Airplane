@@ -440,35 +440,9 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
     fy = max(lay.ref(finish_z) + base + 4.0, lay.floor(px(finish_z), finish_z, 8.0) + 10.0)
     finish = dict(p=[round(px(finish_z), 2), round(fy, 2), finish_z], f=[round(v, 4) for v in forward(finish_z)], r=7.5)
 
-    # 上昇気流: 飛ぶ道の上に約 190m ごと(夜の森は 110m ごと・強め). 平らなコースでは
-    # リングと上昇気流だけが高さを取り戻す手段なので, 道の上に置いて通りやすくする.
-    updrafts = []
-    focus = course.features.get("updraft_focus", False)
-    step = 110.0 if focus else 190.0
-    for j, uz in enumerate(np.arange(-150.0, -L + 80, -step)):
-        f = forward(uz)
-        right = np.array([-f[2], 0.0, f[0]])
-        off = 5.0 * (1 if j % 2 == 0 else -1)
-        ux = px(uz) + off * right[0]
-        uzz = uz + off * right[2]
-        bottom = float(terrain.collision_height(np.array([ux]), np.array([uzz]))[0])
-        top = lay.ref(uzz) + base + swing + (30.0 if focus else 22.0)
-        updrafts.append(dict(p=[round(ux, 2), round(bottom, 2), round(float(uzz), 2)], r=12.0,
-                             top=round(top, 2), strength=8.0 if focus else 6.5))
-    if focus:
-        # 光の柱のすぐ先には, 高い輪(柱で上がらないと届かない).
-        for u in updrafts[1::2]:
-            z = u["p"][2] - 45.0
-            if z > -L + 60:
-                lay.add_ring(lay.point(z, 0.0, base + 16.0), z, 2.9, "boost")
-    updrafts += lay.updrafts_extra
-    if course.kind == "coast":
-        # 崖ぞいの上昇気流(海からの風が崖に当たって上へ). 道から少し陸側.
-        for uz in np.arange(-260.0, -L + 100, -380.0):
-            ux = px(uz) - 24.0
-            bottom = float(terrain.collision_height(np.array([ux]), np.array([uz]))[0])
-            updrafts.append(dict(p=[round(ux, 2), round(bottom, 2), round(float(uz), 2)], r=14.0,
-                                 top=round(base + swing + 30.0, 2), strength=7.5))
+    # 上昇気流は使わない(高く上がって仕掛けをとびこえられないように). 滝(下へ押す流れ)と,
+    # つむじ風の目印(上へは押さない)だけ.
+    updrafts = list(lay.updrafts_extra)
 
     clouds = []
     n_clouds = 60 if course.kind != "clouds" else 90

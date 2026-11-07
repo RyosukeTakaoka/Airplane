@@ -60,6 +60,8 @@ final class FlightController {
         var chaser: Float?
         /// ボスの区間の名前(ボスのときだけ).
         var boss: String?
+        /// ボスの区間で, あと何個ゲートをくぐればいいか(必要ないときは nil).
+        var ringsNeeded: Int?
     }
 
     /// 画面の中央にちょっと出る言葉(「パーフェクト!」など).
@@ -407,6 +409,7 @@ final class FlightController {
         hud.sectionProgress = s.sectionProgress
         hud.chaser = s.isOver ? nil : s.chaserDistance
         hud.boss = s.currentSection.boss?.title
+        hud.ringsNeeded = s.isOver ? nil : s.requiredGatesLeft
         hud.lowFlying = world?.data.lowBonus == true && s.altitude < GameSession.lowFlyHeight && s.phase == .flying
         if let w = world?.crosswindDirection(at: s.state.position) {
             // 画面の右(機体の右)へ向かう風を +.
@@ -542,10 +545,10 @@ extension GameSession.EndReason {
 
     var tip: String {
         switch self {
-        case .landed: return "輪をくぐると加速. 上昇気流で高く上がれるよ"
+        case .landed: return "輪をくぐると加速. 低く飛びすぎないように"
         case .crashed: return "急に下へ向けすぎないように"
         case .hitObstacle: return "障害物の反対がわの輪をねらおう"
-        case .missedGate: return "光るゲート(大きな輪)を くぐって進もう"
+        case .missedGate: return "光るゲート(大きな輪)を くぐって進もう. 動くゲートは, 着くころの場所をねらおう"
         case .caught: return "止まらずに, 低く速く飛びつづけよう"
         }
     }
