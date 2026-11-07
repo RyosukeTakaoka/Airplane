@@ -23,6 +23,9 @@ struct HUDView: View {
             if let w = hud.wind {
                 WindArrow(strength: w).padding(.top, 6)
             }
+            if let d = hud.chaser {
+                ChaserWarning(distance: d).padding(.top, 6)
+            }
             Spacer()
             HStack(alignment: .bottom) {
                 SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft,
@@ -50,11 +53,11 @@ struct SectionPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("\(hud.section + 1)/\(hud.sectionCount)")
+                Text(hud.boss != nil ? "BOSS" : "\(hud.section + 1)/\(hud.sectionCount)")
                     .font(Theme.font(18))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
-                    .background(Capsule().fill(Theme.ink))
+                    .background(Capsule().fill(hud.boss != nil ? Color(red: 0.55, green: 0.18, blue: 0.62) : Theme.ink))
                 Text(hud.sectionTitle).font(Theme.font(17)).lineLimit(1)
             }
             HStack(spacing: 4) {
@@ -150,6 +153,23 @@ struct GemCounter: View {
         .padding(.vertical, 4)
         .background(Capsule().fill(Theme.paper))
         .overlay(Capsule().stroke(Theme.ink, lineWidth: 2.5))
+    }
+}
+
+/// 雪崩までの距離(近いほど赤く).
+struct ChaserWarning: View {
+    let distance: Float
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 20, weight: .bold))
+            Text("雪崩まで \(max(Int(distance), 0)) m").font(Theme.font(20)).monospacedDigit()
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(distance < 25 ? Theme.coral : Color(red: 0.45, green: 0.55, blue: 0.75)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
     }
 }
 

@@ -5,7 +5,7 @@ import XCTest
 ///
 /// - 自動操縦(そこそこ上手な人の代わり)なら, ふつうのむずかしさで, ほとんど失敗せずに最後まで行ける.
 /// - 何もしないと, 曲がり角や障害物で失敗する(操縦する意味がある).
-/// - どの区間にもリングがあり, 1 区間はだいたい 40〜80 秒.
+/// - どの区間にもリングがあり, 1 区間はだいたい 30〜60 秒(速いじゅうたんで).
 /// - スコアが「理論上の最高点」を超えない(ランキングの確認に使う値が正しい).
 final class CourseBalanceTests: XCTestCase {
     func testWorldsArePlayable() throws {
@@ -26,7 +26,7 @@ final class CourseBalanceTests: XCTestCase {
             XCTAssertEqual(sections.count, s.sections.count, id)
             for r in sections {
                 XCTAssertGreaterThan(r.ringTotal, 2, "\(id) section \(r.index)")
-                XCTAssertGreaterThan(r.time, 30, "\(id) section \(r.index)")
+                XCTAssertGreaterThan(r.time, 25, "\(id) section \(r.index)")
                 XCTAssertLessThan(r.time, 100, "\(id) section \(r.index)")
             }
             XCTAssertLessThan(s.score.total, ScoreBreakdown.maximumPossible(

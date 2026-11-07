@@ -12,7 +12,7 @@ import Foundation
 final class SoundEngine {
     enum Effect: CaseIterable {
         case launch, ring, ringPerfect, boost, combo, updraft, stall, landGround, landWater, landCloud, finish, tap
-        case gem, checkpoint, warp, fail, countdown, go, skid
+        case gem, checkpoint, warp, fail, countdown, go, skid, boss
     }
 
     private let engine = AVAudioEngine()
@@ -204,6 +204,17 @@ final class SoundEngine {
             return buffer(format, seconds: 0.25) { _, t in Float(sin(2 * .pi * 880 * t) * exp(-t * 14) * 0.3) }
         case .go:
             return buffer(format, seconds: 0.6) { _, t in Float(bell(t, freq: 1760, decay: 4) * 0.35) }
+        case .boss:
+            // ボスの登場: 低いどん, どん, と高い警告の音.
+            return buffer(format, seconds: 1.6) { _, t in
+                var v = 0.0
+                for start in [0.0, 0.35, 0.7] where t > start {
+                    let u = t - start
+                    v += sin(2 * .pi * 70 * u) * exp(-u * 7) * 0.6
+                }
+                v += sin(2 * .pi * (660 + 110 * sin(t * 18)) * t) * exp(-pow(t - 0.9, 2) * 6) * 0.12
+                return Float(v)
+            }
         case .skid:
             var lp = 0.0
             return buffer(format, seconds: 0.35) { _, t in

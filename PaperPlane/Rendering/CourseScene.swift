@@ -38,6 +38,18 @@ final class CourseScene {
     private var gateEntities: [ModelEntity] = []
     private var items: [ItemVisual] = []
     private var windEntities: [Entity] = []
+
+    /// 動く敵(鳥・雪玉). wings は鳥のつばさ(はばたかせる).
+    struct MoverVisual {
+        let entity: Entity
+        let wings: [ModelEntity]
+        let data: CourseData.Obstacle
+        let isBird: Bool
+    }
+    private var movers: [MoverVisual] = []
+    private var waterfallEntities: [Entity] = []
+    private var vortexEntities: [Entity] = []
+    private var avalanche: Entity?
     private var rainbowTexture: TextureResource?
     private var chunks: [(entity: Entity, zMax: Float, zMin: Float)] = []
     private var waterEntities: [ModelEntity] = []
@@ -156,6 +168,7 @@ final class CourseScene {
         try scene.addItems(assets: assets)
         scene.addUpdrafts(assets: assets)
         scene.addWinds(assets: assets)
+        scene.addHazards(assets: assets)
         try scene.addClouds(assets: assets, quality: quality)
         try scene.addSky(assets: assets)
         progress(1.0)
@@ -274,6 +287,145 @@ final class CourseScene {
         }
     }
 
+    /// 動く敵と自然の仕掛け: 鳥・雪玉・滝・つむじ風・雪崩.
+    func addHazards(assets: AssetLibrary) {
+        let soft = try? assets.texture("FX_Soft", ext: "png")
+        let kind = world.data.kind
+        // 鳥: 体とつばさ(つばさは付け根を軸に, はばたかせる).
+        let parts = (try? assets.namedMeshes("Bird")) ?? []
+        func mesh(_ key: String) -> MeshResource? {
+            guard let m = parts.first(where: { $0.0.contains(key) })?.1 else { return nil }
+            return try? MeshData(positions: m.positions, normals: m.normals, uvs: m.uvs, indices: m.indices)
+                .meshResource(name: "Bird_\(key)")
+        }
+        let body = mesh("Body"), wingL = mesh("WingL"), wingR = mesh("WingR")
+        var feather = PhysicallyBasedMaterial()
+        let birdColor: UIColor = kind == "coast" ? UIColor(white: 0.96, alpha: 1)
+            : kind == "forest" ? UIColor(red: 0.30, green: 0.32, blue: 0.42, alpha: 1)
+            : kind == "clouds" ? UIColor(red: 0.35, green: 0.38, blue: 0.48, alpha: 1)
+            : UIColor(red: 0.50, green: 0.36, blue: 0.28, alpha: 1)
+        feather.baseColor = .init(tint: birdColor)
+        feather.roughness = .init(floatLiteral: 0.8)
+        feather.faceCulling = .none
+        var snow = PhysicallyBasedMaterial()
+        snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.82, green: 0.90, blue: 1.0, alpha: 1) : .white)
+        snow.roughness = .init(floatLiteral: 0.95)
+        for o in world.data.obstacles {
+            switch o.model {
+            case "bird":
+                guard let body else { continue }
+                let e = Entity()
+                e.addChild(ModelEntity(mesh: body, materials: [feather]))
+                var wings: [ModelEntity] = []
+                for (m, x) in [(wingL, Float(-0.12)), (wingR, Float(0.12))] {
+                    guard let m else { continue }
+                    let w = ModelEntity(mesh: m, materials: [feather])
+                    w.position = SIMD3(x, 0.04, 0)
+                    e.addChild(w)
+                    wings.append(w)
+                }
+                e.scale = SIMD3(repeating: 1.7)
+                root.addChild(e)
+                movers.append(MoverVisual(entity: e, wings: wings, data: o, isBird: true))
+            case "snowball":
+                let e = ModelEntity(mesh: .generateSphere(radius: o.r), materials: [snow])
+                root.addChild(e)
+                movers.append(MoverVisual(entity: e, wings: [], data: o, isBird: false))
+            default:
+                break
+            }
+        }
+        // 滝: 上から落ちる水の粒の幕と, 下のしぶき.
+        for u in world.data.updrafts where u.kind == "waterfall" {
+            let h = max(u.top - u.p[1], 10)
+            let e = Entity()
+            e.position = Vec3(u.p[0], u.p[1] + h / 2, u.p[2])
+            var p = ParticleEmitterComponent()
+            p.emitterShape = .box
+            p.emitterShapeSize = SIMD3(u.r * 1.6, h, u.r * 0.6)
+            p.emissionDirection = SIMD3(0, -1, 0)
+            p.speed = 16
+            p.mainEmitter.birthRate = 900
+            p.mainEmitter.lifeSpan = 1.2
+            p.mainEmitter.size = 0.55
+            p.mainEmitter.stretchFactor = 4
+            p.mainEmitter.color = .constant(.single(UIColor(red: 0.88, green: 0.96, blue: 1.0, alpha: 0.55)))
+            p.mainEmitter.opacityCurve = .gradualFadeInOut
+            if let soft { p.mainEmitter.image = soft }
+            e.components.set(p)
+            let mist = Entity()
+            mist.position = SIMD3(0, -h / 2 + 1, 0)
+            var m = ParticleEmitterComponent()
+            m.emitterShape = .sphere
+            m.emitterShapeSize = SIMD3(repeating: u.r)
+            m.speed = 1.5
+            m.mainEmitter.birthRate = 70
+            m.mainEmitter.lifeSpan = 2.2
+            m.mainEmitter.size = 2.6
+            m.mainEmitter.color = .constant(.single(UIColor(white: 1, alpha: 0.35)))
+            m.mainEmitter.opacityCurve = .gradualFadeInOut
+            if let soft { m.mainEmitter.image = soft }
+            mist.components.set(m)
+            e.addChild(mist)
+            e.isEnabled = false
+            root.addChild(e)
+            waterfallEntities.append(e)
+        }
+        // つむじ風: くるくる回る砂(雪・雲)のうず. 入れ物ごと回して, うずに見せる.
+        let dust: UIColor = kind == "savanna" ? UIColor(red: 0.92, green: 0.78, blue: 0.52, alpha: 0.6)
+            : kind == "clouds" ? UIColor(red: 0.70, green: 0.76, blue: 0.90, alpha: 0.65)
+            : UIColor(white: 1, alpha: 0.6)
+        for u in world.data.updrafts where u.kind == "vortex" {
+            let h = max(u.top - u.p[1], 12)
+            let e = Entity()
+            e.position = Vec3(u.p[0], u.p[1] + h / 2, u.p[2])
+            for (k, ring) in [(0, Float(0.5)), (1, Float(1.0))] {
+                let layer = Entity()
+                var p = ParticleEmitterComponent()
+                p.emitterShape = .cylinder
+                p.emitterShapeSize = SIMD3(u.r * ring * 1.4, h, u.r * ring * 1.4)
+                p.emissionDirection = SIMD3(1, 0.45, 0)
+                p.speed = 7
+                p.mainEmitter.birthRate = k == 0 ? 160 : 220
+                p.mainEmitter.lifeSpan = 1.8
+                p.mainEmitter.size = k == 0 ? 0.5 : 0.9
+                p.mainEmitter.color = .constant(.single(dust))
+                p.mainEmitter.opacityCurve = .gradualFadeInOut
+                if let soft { p.mainEmitter.image = soft }
+                layer.components.set(p)
+                e.addChild(layer)
+            }
+            e.isEnabled = false
+            root.addChild(e)
+            vortexEntities.append(e)
+        }
+        // 雪崩: 雪けむりの大きな壁. 追いかけてくる区間だけ, 後ろに見える.
+        if world.data.sectionList.contains(where: { $0.boss?.chaser != nil }) {
+            let e = Entity()
+            var p = ParticleEmitterComponent()
+            p.emitterShape = .box
+            p.emitterShapeSize = SIMD3(160, 50, 16)
+            p.emissionDirection = SIMD3(0, 0.3, -1)
+            p.speed = 5
+            p.mainEmitter.birthRate = 1400
+            p.mainEmitter.lifeSpan = 2.6
+            p.mainEmitter.size = 4.5
+            p.mainEmitter.color = .constant(.single(UIColor(red: 0.95, green: 0.97, blue: 1.0, alpha: 0.8)))
+            p.mainEmitter.opacityCurve = .gradualFadeInOut
+            if let soft { p.mainEmitter.image = soft }
+            e.components.set(p)
+            var wall = UnlitMaterial()
+            wall.color = .init(tint: UIColor(red: 0.93, green: 0.96, blue: 1.0, alpha: 1))
+            wall.blending = .transparent(opacity: .init(floatLiteral: 0.85))
+            let plane = ModelEntity(mesh: .generatePlane(width: 320, height: 110), materials: [wall])
+            plane.position = SIMD3(0, 10, 14)
+            e.addChild(plane)
+            e.isEnabled = false
+            root.addChild(e)
+            avalanche = e
+        }
+    }
+
     /// 横風の場所: 風の向きに流れる白い筋.
     func addWinds(assets: AssetLibrary) {
         guard let zones = world.data.winds else { return }
@@ -369,7 +521,7 @@ final class CourseScene {
 
     // MARK: - 毎コマ
 
-    func update(camera: Vec3, plane: Vec3, nextRing: Int?, time: Float, courseTime: Float, dt: Float) {
+    func update(camera: Vec3, plane: Vec3, nextRing: Int?, time: Float, courseTime: Float, chaserZ: Float?, dt: Float) {
         // 空のドームはカメラについていく(遠くにあるように見せる).
         skyDome?.position = camera
 
@@ -399,6 +551,48 @@ final class CourseScene {
             if let halo = item.entity.children.first(where: { $0.name == "Halo" }) {
                 let to = camera - item.entity.position
                 halo.orientation = spin.inverse * simd_quatf(angle: atan2(to.x, to.z), axis: SIMD3(0, 1, 0))
+            }
+        }
+
+        // 動く敵: ルールと同じ時刻・同じ式で動かす. 鳥ははばたき, 雪玉は転がる.
+        for (i, m) in movers.enumerated() {
+            let near = abs(m.data.p[2] - camera.z) < 650
+            if m.entity.isEnabled != near { m.entity.isEnabled = near }
+            guard near else { continue }
+            m.entity.position = m.data.position(at: courseTime)
+            guard let mv = m.data.move else { continue }
+            let dir = vec(mv.d).normalized()
+            let angle = courseTime * 2 * .pi / max(mv.period, 0.1) + mv.phase
+            let moving = cos(angle) >= 0 ? dir : -dir
+            if m.isBird {
+                m.entity.orientation = simd_quatf(from: SIMD3(0, 0, -1), to: simd_normalize(moving.horizontal.normalized(or: .forward)))
+                let flap = sin(time * 9 + Float(i) * 1.3) * 0.75
+                if m.wings.count == 2 {
+                    m.wings[0].orientation = simd_quatf(angle: -flap, axis: SIMD3(0, 0, 1))
+                    m.wings[1].orientation = simd_quatf(angle: flap, axis: SIMD3(0, 0, 1))
+                }
+            } else {
+                let roll = (m.data.offset(at: courseTime).length * (cos(angle) >= 0 ? 1 : -1)) / max(m.data.r, 0.1)
+                let axis = Vec3(0, 1, 0).cross(dir).normalized(or: .right)
+                m.entity.orientation = simd_quatf(angle: roll, axis: axis)
+            }
+        }
+        for e in waterfallEntities {
+            let near = abs(e.position.z - camera.z) < 600
+            if e.isEnabled != near { e.isEnabled = near }
+        }
+        for e in vortexEntities {
+            let near = abs(e.position.z - camera.z) < 600
+            if e.isEnabled != near { e.isEnabled = near }
+            if near { e.orientation = simd_quatf(angle: time * 2.6, axis: SIMD3(0, 1, 0)) }
+        }
+        if let a = avalanche {
+            if let z = chaserZ {
+                if !a.isEnabled { a.isEnabled = true }
+                let p = world.pathPoint(z: z)
+                a.position = Vec3(p.x, p.waterY + 22, z + 8)
+            } else if a.isEnabled {
+                a.isEnabled = false
             }
         }
 

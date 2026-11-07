@@ -96,7 +96,7 @@ final class SceneDirector {
     /// 毎コマ: じゅうたんとカメラを動かし, 景色と演出を更新する.
     /// time は画面の時間, courseTime はワールドの時間(動くゲートの位置を物理と合わせるため).
     func render(plane: FlightState, spec: PlaneSpec, pose: CameraRig.Pose, floorY: Float, flying: Bool,
-                nextRing: Int?, time: Float, courseTime: Float, dt: Float) {
+                nextRing: Int?, time: Float, courseTime: Float, chaserZ: Float? = nil, dt: Float) {
         // じゅうたん: 物理の向き + ほんの少しのゆれ. 布の波は CarpetRig が作る.
         flutterTime += dt
         let speed01 = clamp((plane.speed - spec.minSpeed) / (spec.maxSpeed - spec.minSpeed), 0, 1)
@@ -115,7 +115,7 @@ final class SceneDirector {
         camera.camera.fieldOfViewInDegrees = pose.verticalFOV * 180 / .pi
 
         course?.update(camera: pose.position, plane: plane.position, nextRing: nextRing, time: time,
-                       courseTime: courseTime, dt: dt)
+                       courseTime: courseTime, chaserZ: chaserZ, dt: dt)
         // 飛行機雲は, じゅうたんの後ろの 2 つの角から.
         let half = spec.halfSpan
         let tipL = plane.position - basis.right * half - basis.forward * 0.9

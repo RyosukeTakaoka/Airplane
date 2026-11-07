@@ -67,17 +67,17 @@ struct PlaneSpec: Equatable {
     /// 魔法のじゅうたん.
     ///
     /// 前の 3 機のいいところを合わせた性能:
-    /// - 速さはダートに近い(巡航 約 20m/s)
+    /// - 速い(巡航 約 26m/s. 前の紙飛行機より 3 割ほど速い)
     /// - 長く浮く力はグライダー以上(滑空比 約 10.5)
     /// - 曲がりやすさはスタントと同じくらい
     /// - 失速する迎え角は一番大きく, 失速する速さは一番低い
     static let carpet = PlaneSpec(
         kind: .carpet, displayName: "魔法のじゅうたん", tagline: "速く, 長く, よく曲がる",
-        liftFactor: 0.0376, liftSlope: 3.4, zeroLiftLift: 0.10, stallAngle: 0.30,
-        parasiticDrag: 0.0008, inducedDrag: 0.0040, trimAngle: 0.09,
-        pitchRange: 0.20, pitchResponse: 4.4, maxBank: 1.15, rollResponse: 4.2,
-        yawAssist: 0.58, turnLiftAssist: 1.0,
-        launchSpeed: 22, minSpeed: 7.0, maxSpeed: 33, ringBoost: 3.2, windSensitivity: 0.85,
+        liftFactor: 0.0222, liftSlope: 3.4, zeroLiftLift: 0.10, stallAngle: 0.30,
+        parasiticDrag: 0.00047, inducedDrag: 0.00236, trimAngle: 0.09,
+        pitchRange: 0.20, pitchResponse: 4.8, maxBank: 1.15, rollResponse: 4.6,
+        yawAssist: 0.75, turnLiftAssist: 1.0,
+        launchSpeed: 28, minSpeed: 9.0, maxSpeed: 37, ringBoost: 3.4, windSensitivity: 0.85,
         halfSpan: 0.6)
 }
 

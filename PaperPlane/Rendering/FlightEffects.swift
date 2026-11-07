@@ -84,7 +84,7 @@ final class FlightEffects {
 
         streakMaterials = (0..<5).map { i in Materials.overlay(streakTex, color: .white, opacity: 0.05 + 0.05 * Float(i)) }
         let streakMesh = MeshResource.generatePlane(width: 0.035, height: 1)
-        for _ in 0..<16 {
+        for _ in 0..<26 {
             let e = ModelEntity(mesh: streakMesh, materials: [streakMaterials[0]])
             e.isEnabled = false
             root.addChild(e)
@@ -299,9 +299,9 @@ final class FlightEffects {
     private func updateStreaks(plane: FlightState, camera: Vec3, speed01: Float, active: Bool, dt: Float) {
         // 速いほどたくさん. ゆっくりのときはほとんど出さない.
         streakTimer += dt
-        let interval = 0.28 - 0.2 * speed01
+        let interval = 0.22 - 0.18 * speed01
         let dir = plane.velocity.normalized()
-        if active, speed01 > 0.2, streakTimer > interval, let slot = streaks.firstIndex(where: { $0.age >= $0.life }) {
+        if active, speed01 > 0.12, streakTimer > interval, let slot = streaks.firstIndex(where: { $0.age >= $0.life }) {
             streakTimer = 0
             let right = dir.cross(.up).normalized(or: .right)
             let up = right.cross(dir)

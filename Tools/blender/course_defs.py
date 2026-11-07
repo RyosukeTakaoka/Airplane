@@ -95,7 +95,7 @@ COURSES: list[CourseDef] = [
         backdrop=dict(color_low=(0.66, 0.80, 0.88), color_high=(0.50, 0.66, 0.78), height=(40, 110), snow=False),
         sections=[("白い砂浜", "岩の柱にぶつからないように"), ("岩の柱の道", "左右に大きく よけよう"),
                   ("崖の上昇気流", "崖ぞいの風で 高く上がれる")],
-        features=dict(zigzag=11.0, gems=14, gem_kind="gem"),
+        features=dict(zigzag=5.0, birds=[(1, 380.0, 3), (2, 300.0, 4)], gems=14, gem_kind="gem"),
     ),
     CourseDef(
         id="valley",
@@ -119,7 +119,10 @@ COURSES: list[CourseDef] = [
         backdrop=dict(color_low=(0.60, 0.68, 0.80), color_high=(0.42, 0.50, 0.66), height=(180, 420), snow=True),
         sections=[("雪どけの川", "谷にそって 曲がろう"), ("横風の谷", "風に流される! 風上へ向けて"),
                   ("けわしい谷底", "急なカーブと横風")],
-        features=dict(winds=[(1, 0.15, 0.85, 3.0), (2, 0.1, 0.45, -3.2), (2, 0.6, 0.95, 3.4)], gems=14, gem_kind="gem"),
+        features=dict(winds=[(1, 0.15, 0.85, 3.0)], snowballs=[(2, 120.0)], gems=14, gem_kind="gem",
+                      boss=dict(section=2, kind="avalanche", title="ボス: 雪崩からの脱出",
+                                hint="後ろから雪崩が来る! 止まらずに飛びつづけて, 転がる雪玉をよけよう",
+                                chaser=dict(delay=3.0, speed=21.0, gap=70.0))),
     ),
     CourseDef(
         id="sunset",
@@ -163,7 +166,10 @@ COURSES: list[CourseDef] = [
         backdrop=dict(color_low=(0.88, 0.92, 1.0), color_high=(0.96, 0.97, 1.0), height=(80, 220), snow=False),
         sections=[("雲海の入口", "雲の塔に ぶつからないように"), ("動く輪の空", "動く輪を ねらおう"),
                   ("最後の空", "今までの全部! この先は 世界の空へ")],
-        features=dict(moving=(1,), winds=[(2, 0.2, 0.6, 2.8)], gems=16, gem_kind="gem"),
+        features=dict(moving=(1,), winds=[(1, 0.5, 0.9, 2.8)], vortex=[(2, 260.0, 9.5)], birds=[(2, 300.0, 5)],
+                      gems=16, gem_kind="gem",
+                      boss=dict(section=2, kind="storm", title="最後のボス: 嵐の大渦",
+                                hint="大渦・鳥の群れ・雲の塔. 今までの全部で, 世界の空へ!")),
     ),
 ]
 
@@ -189,7 +195,9 @@ COURSES += [
         backdrop=dict(color_low=(0.48, 0.66, 0.56), color_high=(0.36, 0.54, 0.50), height=(70, 170), snow=False),
         sections=[("岩の門", "白い岩の谷へ"), ("倒れた木のトンネル", "木の上? 下? 上下によけよう"),
                   ("滝つぼの森", "倒れた木と 高さの変わる輪")],
-        features=dict(logs=(1, 2), gems=14, gem_kind="gem", shape="gold"),
+        features=dict(logs=(1,), waterfalls=(2,), birds=[(2, 260.0, 7)], gems=14, gem_kind="gem", shape="gold",
+                      boss=dict(section=2, kind="waterfall", title="ボス: 大瀑布",
+                                hint="滝の下は押し下げられる! 滝のない側の輪へ. 鳥の群れにも注意")),
     ),
     CourseDef(
         id="nightforest",
@@ -212,7 +220,8 @@ COURSES += [
         backdrop=dict(color_low=(0.14, 0.20, 0.30), color_high=(0.10, 0.14, 0.24), height=(60, 160), snow=False),
         sections=[("灯りの小道", "空に浮かぶ灯りを 集めよう"), ("光の柱", "緑の光の柱で 高く上がろう"),
                   ("月の丘", "上昇気流で 輪から輪へ")],
-        features=dict(updraft_focus=True, gems=20, gem_kind="lantern", ambient="fireflies", shape="gold"),
+        features=dict(updraft_focus=True, birds=[(1, 420.0, 2), (2, 330.0, 3)], gems=20, gem_kind="lantern",
+                      ambient="fireflies", shape="gold"),
     ),
     CourseDef(
         id="savanna",
@@ -234,7 +243,9 @@ COURSES += [
         backdrop=dict(color_low=(0.62, 0.66, 0.74), color_high=(0.48, 0.52, 0.64), height=(40, 110), snow=False),
         sections=[("アカシアの川", "六角形のゲートを 続けてくぐろう"), ("ふたまたの川", "道が 2 つに! 好きな方へ"),
                   ("ゲートの列", "続けてくぐると れんぞくの点")],
-        features=dict(shape="hex", branches=(1, 2), gems=14, gem_kind="gem"),
+        features=dict(shape="hex", branches=(1,), moving_all=(2,), vortex=[(2, 230.0, 8.0)], gems=14, gem_kind="gem",
+                      boss=dict(section=2, kind="gates", title="ボス: 動くゲートとつむじ風",
+                                hint="ゲートが全部動く! つむじ風に近づくと流されるよ")),
     ),
     CourseDef(
         id="snowhills",
@@ -256,7 +267,7 @@ COURSES += [
         backdrop=dict(color_low=(0.70, 0.84, 0.98), color_high=(0.86, 0.94, 1.0), height=(60, 160), snow=True),
         sections=[("朝日の丘", "地面すれすれを飛ぶと すれすれボーナス"), ("宝石の雪原", "低く飛んで 宝石を集めよう"),
                   ("丘の波", "上り下りの丘を すれすれに")],
-        features=dict(low=True, gems=22, gem_kind="gem", shape="gold"),
+        features=dict(low=True, vortex=[(1, 420.0, 6.0), (2, 330.0, 6.5)], gems=22, gem_kind="gem", shape="gold"),
     ),
     CourseDef(
         id="stonemeadow",
@@ -279,7 +290,8 @@ COURSES += [
         backdrop=dict(color_low=(0.56, 0.60, 0.80), color_high=(0.44, 0.48, 0.70), height=(70, 180), snow=False),
         sections=[("石の野原", "宝石を集めよう"), ("アーチの近道", "アーチの中は せまいけど近道"),
                   ("浮かぶ石の空", "浮かぶ石を よけながら")],
-        features=dict(arches=(1, 2), floating=(2,), gems=24, gem_kind="gem", shape="gold"),
+        features=dict(arches=(1, 2), floating=(2,), birds=[(1, 400.0, 3)], vortex=[(2, 380.0, 6.5)], gems=24,
+                      gem_kind="gem", shape="gold"),
     ),
     CourseDef(
         id="icecanyon",
@@ -304,7 +316,8 @@ COURSES += [
         backdrop=dict(color_low=(0.72, 0.70, 0.90), color_high=(0.86, 0.84, 0.98), height=(160, 380), snow=True),
         sections=[("氷の入口", "ひし形のゲートを通ろう"), ("氷の柱の林", "氷の柱を よけて"),
                   ("動くゲート", "ゲートが動く! よく見てくぐろう")],
-        features=dict(shape="diamond", spikes=(1, 2), moving=(2,), gems=16, gem_kind="gem"),
+        features=dict(shape="diamond", spikes=(1, 2), moving=(2,), snowballs=[(1, 260.0), (2, 220.0)], gems=16,
+                      gem_kind="gem"),
     ),
 ]
 

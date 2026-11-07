@@ -298,6 +298,38 @@ def carpet_part(phase: float = 0.0) -> Part:
     return geo.merge(parts)
 
 
+def bird_parts():
+    """鳥(体と, 左右のつばさ). つばさは付け根が原点(アプリが付け根を軸にはばたかせる).
+    体の長さ 1 m・つばさの片がわ 1.3 m. 前は -Z."""
+    bv, bt = geo.icosphere(2)
+    body_v = bv * np.array([0.17, 0.15, 0.5])
+    head_v = bv * 0.13 + np.array([0, 0.06, -0.48])
+    beak_v, beak_t = geo.cylinder(5, 1, 0.035, 0.0, 0.14)
+    beak_v = beak_v @ geo.rot_x(math.radians(-90)).T + np.array([0, 0.05, -0.6])
+    tail_v = np.array([[0, 0.02, 0.4], [-0.16, 0.0, 0.72], [0.16, 0.0, 0.72]])
+    tail_t = np.array([[0, 1, 2], [0, 2, 1]])
+
+    def part(v, t, shade):
+        n = geo.vertex_normals(v, t)
+        return Part(v, t, n, np.tile([[0.5, shade]], (len(v), 1)))
+
+    body = geo.merge([part(body_v, bt, 0.6), part(head_v, bt.copy(), 0.65), part(beak_v, beak_t, 0.95),
+                      part(tail_v, tail_t, 0.4)])
+
+    def wing(sign):
+        # 付け根(x = 0)から先へ, はばが細くなる 2 つの面. 少し後ろへ反る.
+        pts = [(0, 0, -0.18), (0, 0, 0.16), (0.7, 0.02, 0.22), (0.75, 0.03, -0.12), (1.3, 0.0, 0.18)]
+        v = np.array([(sign * x, y, z) for x, y, z in pts], float)
+        t = np.array([[0, 1, 2], [0, 2, 3], [3, 2, 4]])
+        if sign < 0:
+            t = t[:, ::-1]
+        t = np.concatenate([t, t[:, ::-1]])
+        n = np.tile([0.0, 1.0, 0.0], (len(v), 1))
+        return Part(v, t, n, np.tile([[0.5, 0.5]], (len(v), 1)))
+
+    return body, wing(-1), wing(1)
+
+
 def build() -> None:
     common.reset_scene()
     os.makedirs(TEX_DIR, exist_ok=True)
@@ -323,6 +355,12 @@ def build() -> None:
     paper = common.make_pbr_material("Lantern", base_color=(1.0, 0.7, 0.35), roughness=0.9)
     lt = geo.to_blender_mesh("Lantern", sky_lantern(), [paper])
     common.export_usd(os.path.join(MODEL_DIR, "Lantern.usdz"), [lt])
+    common.reset_scene()
+    feather = common.make_pbr_material("Feather", base_color=(0.9, 0.9, 0.9), roughness=0.8)
+    b, wl, wr = bird_parts()
+    objs = [geo.to_blender_mesh("Body", b, [feather]), geo.to_blender_mesh("WingL", wl, [feather]),
+            geo.to_blender_mesh("WingR", wr, [feather])]
+    common.export_usd(os.path.join(MODEL_DIR, "Bird.usdz"), objs)
     # 虹色の輪の色(輪にそって 1 周する).
     u = np.linspace(0, 1, 256)
     hues = np.stack([0.5 + 0.5 * np.cos(2 * math.pi * (u - k / 3)) for k in range(3)], 1)
