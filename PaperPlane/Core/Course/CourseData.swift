@@ -11,12 +11,61 @@ struct CourseData: Codable, Equatable {
         var f: [Float]?
     }
 
-    /// 動くゲートの動き方: 基準の位置から d の向きに, amp m だけ往復する.
+    /// 動き方. kind で 3 とおり:
+    /// - 無い(または "sine"): 基準の位置から d の向きに, amp m だけ往復する(sin).
+    /// - "saw": d の向きに -amp から +amp まで まっすぐ進み, 端に着いたら最初へ戻る(落石・火山弾).
+    /// - "spin": 基準の位置(p)を中心に, d を軸として回る(風車の羽根). amp は使わない.
+    /// - "swing": 真上 length m の点からつるされたふりこ. 横(d の向き)へ最大 amp m ゆれ, はしでは少し上がる.
+    /// phase はラジアン(1 周 = 2π).
     struct Motion: Codable, Equatable {
         var d: [Float]
         var amp: Float
         var period: Float
         var phase: Float
+        var kind: String?
+        /// ふりこ(swing)の糸の長さ.
+        var length: Float?
+
+        /// ふりこ(swing)の, その時刻の傾き(ラジアン. d の向きへ傾くと +).
+        func swingAngle(at time: Float) -> Float {
+            let l = Swift.max(length ?? 20, amp + 0.1)
+            let maxAngle = asin(Swift.min(amp / l, 0.99))
+            return maxAngle * sin(time * 2 * Float.pi / Swift.max(period, 0.1) + phase)
+        }
+
+        /// その時刻の, 基準の位置からのずれ(spin は 0).
+        func offset(at time: Float) -> Vec3 {
+            let turns = time / Swift.max(period, 0.1) + phase / (2 * Float.pi)
+            let k: Float
+            switch kind {
+            case "spin": return .zero
+            case "swing":
+                let l = Swift.max(length ?? 20, amp + 0.1), a = swingAngle(at: time)
+                return vec(d).normalized() * (l * sin(a)) + Vec3(0, l * (1 - cos(a)), 0)
+            case "saw": k = amp * (2 * (turns - turns.rounded(.down)) - 1)
+            default: k = amp * sin(turns * 2 * Float.pi)
+            }
+            return vec(d).normalized() * k
+        }
+
+        /// spin の回った角度(ラジアン).
+        func angle(at time: Float) -> Float { time * 2 * Float.pi / Swift.max(period, 0.1) + phase }
+    }
+
+    /// ときどきだけ危ない(稲妻など): period 秒ごとに, 始めの on の割合だけ当たる. phase は 0〜1 のずらし.
+    struct Pulse: Codable, Equatable {
+        var period: Float
+        var on: Float
+        var phase: Float
+
+        /// 今が「当たる時間」か.
+        func isActive(at time: Float) -> Bool { cycle(at: time) < on }
+
+        /// 1 周のうちの今の位置(0〜1).
+        func cycle(at time: Float) -> Float {
+            let u = time / Swift.max(period, 0.1) + phase
+            return u - u.rounded(.down)
+        }
     }
 
     struct Ring: Codable, Equatable {
@@ -40,7 +89,7 @@ struct CourseData: Codable, Equatable {
         /// その時刻の位置(動くゲートは往復する).
         func position(at time: Float) -> Vec3 {
             guard let m = move else { return position }
-            return position + vec(m.d).normalized() * (m.amp * sin(time * 2 * .pi / max(m.period, 0.1) + m.phase))
+            return position + m.offset(at: time)
         }
     }
 
@@ -137,23 +186,37 @@ struct CourseData: Codable, Equatable {
         var bottom: Float?
         /// 動く障害物(鳥・転がる雪玉など)の動き方. 無いときは止まっている.
         var move: Motion?
-        /// 見た目の種類: "bird"(鳥) / "snowball"(雪玉). 無いときは, 地面の小物(木・岩など)が見た目.
+        /// 見た目の種類: "bird"(鳥) / "snowball"(雪玉) / ゲームらしい仕掛け(docs/ARCHITECTURE.md).
+        /// 無いときは, 地面の小物(木・岩など)が見た目.
         var model: String?
+        /// ときどきだけ当たる(稲妻). 無いときは, いつも当たる.
+        var pulse: Pulse?
+        /// 同じ仕掛けの部品をまとめる番号(風車の 3 枚の羽根・気球と綱など). 見た目を 1 つにまとめるのに使う.
+        var group: Int?
 
         /// その時刻に, 基準の位置からどれだけずれているか(動く障害物).
-        func offset(at time: Float) -> Vec3 {
-            guard let m = move else { return .zero }
-            let angle: Float = time * 2 * Float.pi / Swift.max(m.period, 0.1) + m.phase
-            let k: Float = m.amp * sin(angle)
-            return vec(m.d).normalized() * k
-        }
+        func offset(at time: Float) -> Vec3 { move?.offset(at: time) ?? .zero }
 
         /// その時刻の中心(見た目を置く位置).
         func position(at time: Float) -> Vec3 { vec(p) + offset(at: time) }
 
+        /// その時刻の点を, 止まっているときの形の上の点に直す(動き・回転を元に戻す).
+        func localPoint(_ point: Vec3, time: Float) -> Vec3 {
+            guard let m = move else { return point }
+            if m.kind == "spin" {
+                // 中心 p のまわりに, 軸 d で -角度 回す(ロドリゲスの回転の式).
+                let k = vec(m.d).normalized(), c = vec(p), v = point - c
+                let t = -m.angle(at: time)
+                let rotated = v * cos(t) + k.cross(v) * sin(t) + k * (k.dot(v) * (1 - cos(t)))
+                return c + rotated
+            }
+            return point - m.offset(at: time)
+        }
+
         /// その点が障害物の中か(scale で当たる大きさを変える). 動く障害物は, その時刻の位置で調べる.
         func contains(_ point: Vec3, scale: Float, margin: Float = 0, time: Float = 0) -> Bool {
-            let q = point - offset(at: time)
+            if let pulse, !pulse.isActive(at: time) { return false }
+            let q = localPoint(point, time: time)
             let rr = r * scale + margin
             switch shape ?? "cylinder" {
             case "sphere":

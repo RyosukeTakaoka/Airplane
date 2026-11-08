@@ -128,6 +128,10 @@ struct Autopilot {
                 } else if o.model == "crusher" {
                     // 上下するブロック: ブロックのない側へ.
                     dodgeTurn = (s.position - o.position(at: tq)).dot(right) > 0 ? 1 : -1
+                } else if o.shape == "box", let bottom = o.bottom,
+                          bottom > world.surfaceHeight(x: o.p[0], z: o.p[2]) + 3, s.position.y > bottom - 2 {
+                    // 頭の上の横木(門の上の石など)に当たりそう: 横へ回りこむ.
+                    dodgeTurn = (s.position - o.position(at: tq)).dot(right) > 0 ? 1 : -1
                 } else if o.shape == "box" {
                     // 建物: 道のまん中の方へ戻る(人もそうする).
                     let mid = world.pathPoint(z: q.z)

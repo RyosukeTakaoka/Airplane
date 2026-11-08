@@ -41,11 +41,12 @@ final class CourseScene {
 
     /// 動く敵(鳥・雪玉)と, ゲームらしい仕掛け(魔法のかべ・上下するブロック・鉄球). wings は鳥のつばさ(はばたかせる).
     struct MoverVisual {
-        enum Kind { case bird, roller, still }
+        enum Kind { case bird, roller, still, spin, swing, pulse, tumble }
         let entity: Entity
         let wings: [ModelEntity]
         let data: CourseData.Obstacle
         /// bird: 進む向きを向いて, はばたく. roller: 転がる(雪玉・鉄球). still: 向きは変えない(かべ・ブロック).
+        /// spin / swing / pulse / tumble: ワールドの仕掛け(`HazardVisuals.swift`).
         let kind: Kind
     }
     private var movers: [MoverVisual] = []
@@ -317,6 +318,7 @@ final class CourseScene {
         // 転がるもの: 雪の谷では雪玉(白), グランドキャニオン(kind = "icecanyon")では赤茶色の岩.
         snow.baseColor = .init(tint: kind == "icecanyon" ? UIColor(red: 0.62, green: 0.38, blue: 0.26, alpha: 1) : .white)
         snow.roughness = .init(floatLiteral: 0.95)
+        var builtGroups = Set<Int>()
         for o in world.data.obstacles {
             switch o.model {
             case "bird":
@@ -343,6 +345,9 @@ final class CourseScene {
                 e.position = o.position(at: 0)
                 root.addChild(e)
                 movers.append(MoverVisual(entity: e, wings: [], data: o, kind: o.model == "ironball" ? .roller : .still))
+            case "windmill", "blade", "swinglog", "crane", "mine", "balloon", "tether", "lavaball", "fallrock",
+                 "gondola", "lightning":
+                addThemed(o, groups: &builtGroups)
             default:
                 break
             }
@@ -436,6 +441,61 @@ final class CourseScene {
             root.addChild(e)
             avalanche = e
         }
+    }
+
+    /// ワールドの景色に合わせた仕掛けを 1 つ置く(見た目は `HazardVisuals.swift`).
+    /// 止まっている部品(風車の塔・クレーン・ゴンドラの綱・溶岩の吹き出し口)は, 同じ仕掛けで 1 回だけ作る.
+    private func addThemed(_ o: CourseData.Obstacle, groups: inout Set<Int>) {
+        let e: Entity
+        let kind: MoverVisual.Kind
+        switch o.model {
+        case "windmill":
+            e = Self.windmillTower(o)
+            e.position = vec(o.p)
+            kind = .still
+        case "blade":
+            e = Self.windmillBlade(o)
+            kind = .spin
+        case "swinglog":
+            e = Self.swingLog(o)
+            kind = .swing
+        case "crane":
+            e = Self.craneLoad(o)
+            kind = .swing
+            root.addChild(Self.craneFrame(o, world: world))
+        case "mine":
+            e = Self.mine(o)
+            kind = .still
+        case "balloon":
+            e = Self.balloon(o)
+            kind = .still
+        case "tether":
+            e = Self.tether(o)
+            kind = .still
+        case "lavaball":
+            e = Self.lavaBall(o)
+            kind = .tumble
+            root.addChild(Self.lavaVent(o))
+        case "fallrock":
+            e = Self.fallRock(o)
+            kind = .tumble
+        case "gondola":
+            e = Self.gondola(o)
+            kind = .still
+            if let g = o.group, !groups.contains(g) {
+                groups.insert(g)
+                root.addChild(Self.ropeway(o, world: world))
+            }
+        case "lightning":
+            e = Self.lightning(o)
+            e.position = vec(o.p)
+            kind = .pulse
+        default:
+            return
+        }
+        if kind == .still || kind == .tumble { e.position = o.position(at: 0) }
+        root.addChild(e)
+        movers.append(MoverVisual(entity: e, wings: [], data: o, kind: kind))
     }
 
     // MARK: - ゲームらしい仕掛け(見た目)
@@ -682,6 +742,35 @@ final class CourseScene {
             let near = abs(m.data.p[2] - camera.z) < 650
             if m.entity.isEnabled != near { m.entity.isEnabled = near }
             guard near else { continue }
+            switch m.kind {
+            case .spin:
+                m.entity.position = vec(m.data.p)
+                if let mv = m.data.move {
+                    m.entity.orientation = simd_quatf(angle: mv.angle(at: courseTime), axis: vec(mv.d).normalized(or: .forward))
+                }
+                continue
+            case .swing:
+                guard let mv = m.data.move else { continue }
+                m.entity.position = vec(m.data.p) + Vec3(0, Self.swingLength(m.data), 0)
+                let axis = vec(mv.d).normalized(or: .right).cross(.up).normalized(or: .forward)
+                m.entity.orientation = simd_quatf(angle: mv.swingAngle(at: courseTime), axis: axis)
+                continue
+            case .pulse:
+                if let pulse = m.data.pulse { Self.updateLightning(m.entity, pulse: pulse, time: courseTime, wallTime: time) }
+                continue
+            case .tumble:
+                m.entity.position = m.data.position(at: courseTime)
+                if let mv = m.data.move {
+                    // 動きの始め(下から出る・上から落ちはじめる所)は小さく.
+                    let turns = courseTime / max(mv.period, 0.1) + mv.phase / (2 * .pi)
+                    let u = turns - turns.rounded(.down)
+                    m.entity.scale = SIMD3(repeating: min(1, u / 0.08))
+                    m.entity.orientation = simd_quatf(angle: courseTime * 2.2 + Float(i), axis: simd_normalize(SIMD3(1, 0.4, 0.3)))
+                }
+                continue
+            default:
+                break
+            }
             m.entity.position = m.data.position(at: courseTime)
             guard let mv = m.data.move else { continue }
             let dir = vec(mv.d).normalized()
@@ -699,7 +788,7 @@ final class CourseScene {
                 let roll = (m.data.offset(at: courseTime).length * (cos(angle) >= 0 ? 1 : -1)) / max(m.data.r, 0.1)
                 let axis = Vec3(0, 1, 0).cross(dir).normalized(or: .right)
                 m.entity.orientation = simd_quatf(angle: roll, axis: axis)
-            case .still:
+            case .still, .spin, .swing, .pulse, .tumble:
                 break
             }
         }

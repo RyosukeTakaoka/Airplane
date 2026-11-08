@@ -78,7 +78,13 @@ SwiftUI(Features)                     RealityKit(Rendering)
 - 障害物の `model` が見た目の種類: `"wall"`(魔法のかべ. 箱を 2 つ並べ, あいだがすき間) / `"crusher"`(上下するブロック. 箱)
   / `"ironball"`(ゆれる鉄球. 球). 動くものは `move` を持つ(動くかべは, すき間の輪も同じ `move` で動く)
 - 見た目は `CourseScene.magicWall` / `crusher` / `ironBall` が, 当たり判定と同じ大きさで作る(USDZ は使わない)
-- 置く場所は `_gauntlet_spots`: 区間の始まりから 110 m・終わりのゲートから 140 m・つむじ風から 80 m・ほかの固い障害物から 75 m はなす
+- 置く場所は `_gauntlet_spots`: 区間の始まりから 110 m・終わりのゲートから 140 m・つむじ風から 80 m・
+  飛ぶ道にかかる固い障害物から 55 m はなす. 道が 100 m で 0.38 rad 以上 曲がる所(急な曲がり角)には置かない
+- ワールドの景色に合わせた仕掛け(`_themed`): 風車・つるした丸太・浮き玉・気球と綱・溶岩の玉・クレーンのつり荷・
+  ゴンドラ・落石・稲妻. 見た目は `Rendering/HazardVisuals.swift`
+- 動き方(`CourseData.Motion.kind`): 無し = 往復(sin) / `"saw"` = まっすぐ進んで最初へ戻る(落石・溶岩) /
+  `"spin"` = 中心のまわりを回る(風車の羽根. 当たり判定は点を逆に回して調べる) / `"swing"` = ふりこ(`length` m の糸).
+  `Obstacle.pulse` があると, その時間だけ当たる(稲妻). どれも `MotionTests` で確かめている
 - `CourseBalanceTests` の自動操縦は, かべのすき間の輪(`isGapRing`)と, かならずくぐるゲートを あきらめない.
   何もしない(手をはなした)ときは, どのワールドでも失敗することも確かめている
 

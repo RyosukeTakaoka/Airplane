@@ -228,6 +228,95 @@ def add_gauntlet(data, focus_z):
             _box("CrusherBand", mid, (hw * 2 + 0.2, 0.6, hd * 2 + 0.2), yaw, warn)
 
 
+THEMED_COLORS = {
+    "windmill": (0.9, 0.9, 0.9), "blade": (0.95, 0.95, 0.95), "swinglog": (0.35, 0.22, 0.12),
+    "crane": (0.75, 0.25, 0.1), "mine": (0.12, 0.1, 0.15), "balloon": (0.85, 0.15, 0.12), "tether": (0.95, 0.95, 0.95),
+    "lavaball": None, "fallrock": (0.55, 0.3, 0.2), "gondola": (0.8, 0.1, 0.12), "lightning": None,
+}
+
+
+def _motion_at(o, t=0.0):
+    """CourseData.Motion と同じ式で, 時刻 t のずれ(spin は角度)を返す."""
+    m = o.get("move")
+    if not m:
+        return np.zeros(3), 0.0
+    d = np.array(m["d"], float)
+    d = d / max(np.linalg.norm(d), 1e-6)
+    turns = t / max(m["period"], 0.1) + m["phase"] / (2 * math.pi)
+    kind = m.get("kind")
+    if kind == "spin":
+        return np.zeros(3), t * 2 * math.pi / max(m["period"], 0.1) + m["phase"]
+    if kind == "saw":
+        return d * m["amp"] * (2 * (turns - math.floor(turns)) - 1), 0.0
+    if kind == "swing":
+        L = max(m.get("length", 20.0), m["amp"] + 0.1)
+        a = math.asin(min(m["amp"] / L, 0.99)) * math.sin(turns * 2 * math.pi)
+        return d * L * math.sin(a) + np.array([0, L * (1 - math.cos(a)), 0]), 0.0
+    return d * m["amp"] * math.sin(turns * 2 * math.pi), 0.0
+
+
+def _rod(name, a_rk, b_rk, radius, mat):
+    a, b = np.array(a_rk, float), np.array(b_rk, float)
+    length = float(np.linalg.norm(b - a))
+    bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=max(length, 0.01), location=rk_to_bl((a + b) / 2),
+                                        vertices=16)
+    o = bpy.context.object
+    o.name = name
+    direction = rk_to_bl(b) - rk_to_bl(a)
+    o.rotation_mode = "QUATERNION"
+    o.rotation_quaternion = direction.to_track_quat("Z", "Y")
+    o.data.materials.append(mat)
+    return o
+
+
+def add_themed(data, focus_z):
+    """ワールドの景色に合わせた仕掛け(形だけ. アプリの HazardVisuals.swift のかんたん版. 時刻 0 の位置)."""
+    mats = {}
+    for k, c in THEMED_COLORS.items():
+        if c is None:
+            continue
+        m = common.make_pbr_material(f"Th_{k}", roughness=0.6)
+        m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (*c, 1)
+        mats[k] = m
+    mats["lavaball"] = emission_material("Th_lava", color=(1.0, 0.35, 0.05), strength=4.0)
+    mats["lightning"] = emission_material("Th_bolt", color=(1.0, 1.0, 0.8), strength=6.0)
+    for o in data["obstacles"]:
+        model = o.get("model")
+        if model not in THEMED_COLORS or abs(o["p"][2] - focus_z) > 700:
+            continue
+        mat = mats[model]
+        off, ang = _motion_at(o)
+        p = np.array(o["p"], float) + off
+        shape = o.get("shape", "cylinder")
+        if model == "lightning":
+            _rod("Bolt", (p[0], o["bottom"], p[2]), (p[0], o["top"], p[2]), 0.6, mat)
+            continue
+        if shape == "sphere":
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=o["r"], location=rk_to_bl(p), segments=24, ring_count=12)
+            bpy.context.object.data.materials.append(mat)
+        elif shape == "capsule":
+            a = np.array(o["a"], float) + off
+            b = np.array(o["b"], float) + off
+            if ang:
+                k = np.array(o["move"]["d"], float)
+                k = k / np.linalg.norm(k)
+                c = np.array(o["p"], float)
+
+                def rot(v):
+                    v = v - c
+                    return c + v * math.cos(ang) + np.cross(k, v) * math.sin(ang) + k * np.dot(k, v) * (1 - math.cos(ang))
+                a, b = rot(a), rot(b)
+            _rod(model, a, b, o["r"], mat)
+        elif shape == "box":
+            bb = o.get("b", [1.0, 0.0])
+            bottom = o.get("bottom", o["p"][1]) + off[1]
+            top = o["top"] + off[1]
+            _box(model, np.array([p[0], (top + bottom) / 2, p[2]]), (o["a"][0] * 2, top - bottom, o["a"][1] * 2),
+                 math.atan2(-bb[1], bb[0]), mat)
+        else:
+            _rod(model, (p[0], o["p"][1], p[2]), (p[0], o["top"], p[2]), o["r"], mat)
+
+
 def import_rider():
     """Rider.usdz(じゅうたんに乗る人)を読み込んで, 1 つの物にまとめる. 無ければ None."""
     path = os.path.join(MODELS_DIR, "Rider.usdz")
@@ -395,6 +484,7 @@ def build_scene(course_id: str, focus_z: float):
     bpy.data.objects.remove(gem_obj)
     bpy.data.objects.remove(lantern_obj)
     add_gauntlet(data, focus_z)
+    add_themed(data, focus_z)
     add_characters(data, focus_z)
 
     # 空のドーム(ゲームと同じ UV の約束)と太陽.
