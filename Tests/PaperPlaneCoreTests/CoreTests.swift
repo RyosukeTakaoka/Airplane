@@ -51,7 +51,8 @@ final class CourseDataTests: XCTestCase {
                 let floor = world.surfaceHeight(x: r.p[0], z: r.p[2])
                 XCTAssertGreaterThan(r.p[1] - floor, r.r, "\(id) ring \(i)")
                 // リングの中を通る道に, 障害物は無い.
-                XCTAssertNil(world.obstacleHit(at: r.position, scale: 1), "\(id) ring \(i) blocked")
+                // (かべと一緒に動く輪は, その時刻の位置で調べる.)
+                XCTAssertNil(world.obstacleHit(at: r.position(at: 0), scale: 1, time: 0), "\(id) ring \(i) blocked")
                 XCTAssertEqual(r.facing.length, 1, accuracy: 1e-3)
             }
             // 小物の JSON も読めている.

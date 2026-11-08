@@ -25,7 +25,8 @@ struct CameraRig {
 
     // 飛行中の基本の位置(`preview_course.py` と同じ値).
     static let back: Float = 3.5
-    static let height: Float = 0.85
+    /// じゅうたんの上の高さ. 乗っている人(高さ 0.8 m)の頭が, 画面のまん中より少し下に来る高さ.
+    static let height: Float = 1.5
     static let lookAhead: Float = 12
     static let lookDown: Float = 0.3
 

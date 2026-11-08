@@ -41,7 +41,7 @@ OUT_DIR = os.path.join(REPO, "docs", "images", "courses")
 
 # ゲームのカメラと同じ値(CameraRig.swift と合わせる).
 CAM_BACK = 3.5
-CAM_UP = 0.85
+CAM_UP = 1.5
 LOOK_AHEAD = 12.0
 LOOK_UP = -0.3
 FOV_DEG = 68.0  # 横方向の画角
@@ -150,6 +150,209 @@ def sky_material(image_path):
     nt.links.new(mx.outputs["Value"], mapr.inputs["Value"])
     nt.links.new(mapr.outputs["Result"], em.inputs["Strength"])
     return mat
+
+
+MODELS_DIR = os.path.join(REPO, "PaperPlane", "Resources", "Models")
+
+
+def glass_material(name, color, alpha):
+    """半とうめいで光る材質(魔法のかべ)."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    em = nt.nodes.new("ShaderNodeEmission")
+    em.inputs["Color"].default_value = (*color, 1)
+    em.inputs["Strength"].default_value = 1.4
+    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    mix.inputs["Fac"].default_value = alpha
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(em.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs["Surface"])
+    return m
+
+
+def _box(name, center_rk, size_rk, yaw, mat):
+    """ゲームの座標で, 横の向きを yaw(Y のまわり)に回した箱."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=rk_to_bl(center_rk))
+    o = bpy.context.object
+    o.name = name
+    o.scale = (size_rk[0], size_rk[2], size_rk[1])
+    o.rotation_euler = Euler((0, 0, yaw))
+    o.data.materials.append(mat)
+    return o
+
+
+def add_gauntlet(data, focus_z):
+    """ゲームらしい仕掛け(アプリの CourseScene.magicWall / crusher / ironBall と同じ形. 時刻 0 の位置)."""
+    panel = glass_material("WallPanel", (0.62, 0.38, 1.0), 0.45)
+    edge = emission_material("WallEdge", color=(1.0, 0.86, 0.45), strength=3.0)
+    stone = common.make_pbr_material("Crusher", roughness=0.92)
+    stone.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.24, 0.22, 0.2, 1)
+    warn = emission_material("CrusherBand", color=(1.0, 0.35, 0.2), strength=3.0)
+    metal = common.make_pbr_material("IronBall", roughness=0.35)
+    mb = metal.node_tree.nodes.get("Principled BSDF")
+    mb.inputs["Base Color"].default_value = (0.03, 0.035, 0.045, 1)
+    mb.inputs["Metallic"].default_value = 0.9
+    for o in data["obstacles"]:
+        model = o.get("model")
+        if model not in ("wall", "crusher", "ironball") or abs(o["p"][2] - focus_z) > 700:
+            continue
+        mv = o.get("move")
+        off = np.zeros(3)
+        if mv:
+            d = np.array(mv["d"], float)
+            off = d / np.linalg.norm(d) * mv["amp"] * math.sin(mv["phase"])
+        p = np.array(o["p"], float) + off
+        if model == "ironball":
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=o["r"], location=rk_to_bl(p), segments=32, ring_count=16)
+            bpy.context.object.data.materials.append(metal)
+            continue
+        b = o.get("b", [1.0, 0.0])
+        yaw = math.atan2(-b[1], b[0])
+        hw, hd = o["a"][0], o["a"][1]
+        bottom = o.get("bottom", o["p"][1] - 6.0) + off[1]
+        top = o["top"] + off[1]
+        mid = np.array([p[0], (top + bottom) / 2, p[2]])
+        h = top - bottom
+        if model == "wall":
+            _box("WallPanel", mid, (hw * 2, h, 0.3), yaw, panel)
+            r = np.array([b[0], 0.0, b[1]])
+            for sx in (-1, 1):
+                _box("WallPost", mid + r * hw * sx, (0.7, h, 0.7), yaw, edge)
+            _box("WallBeam", np.array([p[0], top, p[2]]), (hw * 2, 0.5, 0.5), yaw, edge)
+        else:
+            _box("Crusher", mid, (hw * 2, h, hd * 2), yaw, stone)
+            _box("CrusherBand", mid, (hw * 2 + 0.2, 0.6, hd * 2 + 0.2), yaw, warn)
+
+
+THEMED_COLORS = {
+    "windmill": (0.9, 0.9, 0.9), "blade": (0.95, 0.95, 0.95), "swinglog": (0.35, 0.22, 0.12),
+    "crane": (0.75, 0.25, 0.1), "mine": (0.12, 0.1, 0.15), "balloon": (0.85, 0.15, 0.12), "tether": (0.95, 0.95, 0.95),
+    "lavaball": None, "fallrock": (0.55, 0.3, 0.2), "gondola": (0.8, 0.1, 0.12), "lightning": None,
+}
+
+
+def _motion_at(o, t=0.0):
+    """CourseData.Motion と同じ式で, 時刻 t のずれ(spin は角度)を返す."""
+    m = o.get("move")
+    if not m:
+        return np.zeros(3), 0.0
+    d = np.array(m["d"], float)
+    d = d / max(np.linalg.norm(d), 1e-6)
+    turns = t / max(m["period"], 0.1) + m["phase"] / (2 * math.pi)
+    kind = m.get("kind")
+    if kind == "spin":
+        return np.zeros(3), t * 2 * math.pi / max(m["period"], 0.1) + m["phase"]
+    if kind == "saw":
+        return d * m["amp"] * (2 * (turns - math.floor(turns)) - 1), 0.0
+    if kind == "swing":
+        L = max(m.get("length", 20.0), m["amp"] + 0.1)
+        a = math.asin(min(m["amp"] / L, 0.99)) * math.sin(turns * 2 * math.pi)
+        return d * L * math.sin(a) + np.array([0, L * (1 - math.cos(a)), 0]), 0.0
+    return d * m["amp"] * math.sin(turns * 2 * math.pi), 0.0
+
+
+def _rod(name, a_rk, b_rk, radius, mat):
+    a, b = np.array(a_rk, float), np.array(b_rk, float)
+    length = float(np.linalg.norm(b - a))
+    bpy.ops.mesh.primitive_cylinder_add(radius=radius, depth=max(length, 0.01), location=rk_to_bl((a + b) / 2),
+                                        vertices=16)
+    o = bpy.context.object
+    o.name = name
+    direction = rk_to_bl(b) - rk_to_bl(a)
+    o.rotation_mode = "QUATERNION"
+    o.rotation_quaternion = direction.to_track_quat("Z", "Y")
+    o.data.materials.append(mat)
+    return o
+
+
+def add_themed(data, focus_z):
+    """ワールドの景色に合わせた仕掛け(形だけ. アプリの HazardVisuals.swift のかんたん版. 時刻 0 の位置)."""
+    mats = {}
+    for k, c in THEMED_COLORS.items():
+        if c is None:
+            continue
+        m = common.make_pbr_material(f"Th_{k}", roughness=0.6)
+        m.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (*c, 1)
+        mats[k] = m
+    mats["lavaball"] = emission_material("Th_lava", color=(1.0, 0.35, 0.05), strength=4.0)
+    mats["lightning"] = emission_material("Th_bolt", color=(1.0, 1.0, 0.8), strength=6.0)
+    for o in data["obstacles"]:
+        model = o.get("model")
+        if model not in THEMED_COLORS or abs(o["p"][2] - focus_z) > 700:
+            continue
+        mat = mats[model]
+        off, ang = _motion_at(o)
+        p = np.array(o["p"], float) + off
+        shape = o.get("shape", "cylinder")
+        if model == "lightning":
+            _rod("Bolt", (p[0], o["bottom"], p[2]), (p[0], o["top"], p[2]), 0.6, mat)
+            continue
+        if shape == "sphere":
+            bpy.ops.mesh.primitive_uv_sphere_add(radius=o["r"], location=rk_to_bl(p), segments=24, ring_count=12)
+            bpy.context.object.data.materials.append(mat)
+        elif shape == "capsule":
+            a = np.array(o["a"], float) + off
+            b = np.array(o["b"], float) + off
+            if ang:
+                k = np.array(o["move"]["d"], float)
+                k = k / np.linalg.norm(k)
+                c = np.array(o["p"], float)
+
+                def rot(v):
+                    v = v - c
+                    return c + v * math.cos(ang) + np.cross(k, v) * math.sin(ang) + k * np.dot(k, v) * (1 - math.cos(ang))
+                a, b = rot(a), rot(b)
+            _rod(model, a, b, o["r"], mat)
+        elif shape == "box":
+            bb = o.get("b", [1.0, 0.0])
+            bottom = o.get("bottom", o["p"][1]) + off[1]
+            top = o["top"] + off[1]
+            _box(model, np.array([p[0], (top + bottom) / 2, p[2]]), (o["a"][0] * 2, top - bottom, o["a"][1] * 2),
+                 math.atan2(-bb[1], bb[0]), mat)
+        else:
+            _rod(model, (p[0], o["p"][1], p[2]), (p[0], o["top"], p[2]), o["r"], mat)
+
+
+def import_rider():
+    """Rider.usdz(じゅうたんに乗る人)を読み込んで, 1 つの物にまとめる. 無ければ None."""
+    path = os.path.join(MODELS_DIR, "Rider.usdz")
+    if not os.path.exists(path):
+        return None
+    before = set(bpy.data.objects)
+    bpy.ops.wm.usd_import(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    if not meshes:
+        return None
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    rider = bpy.context.view_layer.objects.active
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in new:
+        if o != rider and o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+    return rider
+
+
+def add_characters(data, focus_z):
+    """ゴールの手前の石油王(CourseData.characters). 顔は, モデルの -Z(Blender の +Y)から yaw 回した向き."""
+    for c in data.get("characters", []):
+        if abs(c["p"][2] - focus_z) > 900:
+            continue
+        o = import_rider()
+        if o is None:
+            return
+        o.location = rk_to_bl(c["p"])
+        o.rotation_euler = Euler((0, 0, c["yaw"]))
+        o.scale = (c["scale"],) * 3
 
 
 def build_scene(course_id: str, focus_z: float):
@@ -280,6 +483,9 @@ def build_scene(course_id: str, focus_z: float):
         o.scale = (0.9,) * 3
     bpy.data.objects.remove(gem_obj)
     bpy.data.objects.remove(lantern_obj)
+    add_gauntlet(data, focus_z)
+    add_themed(data, focus_z)
+    add_characters(data, focus_z)
 
     # 空のドーム(ゲームと同じ UV の約束)と太陽.
     dome = geo.to_blender_mesh("Sky", build_courses.sky_dome(), [sky_material(os.path.join(TEX_DIR, data["sky"] + ".png"))])
@@ -347,6 +553,11 @@ def render_view(course_id: str, ring_index: int, out_name: str, quick: bool, pla
                                           roughness=0.95)
     carpet = geo.to_blender_mesh("Carpet", build_carpet.carpet_part(phase=1.3), [carpet_mat])
     place_plane(carpet, plane_pos, f, bank_deg=-8.0, pitch_deg=-2.0)
+    # 乗る人(アプリの CarpetRig と同じ: まん中より 12 cm 後ろ, 布の上 1.5 cm).
+    rider = import_rider()
+    if rider is not None:
+        rider.parent = carpet
+        rider.location = (0.0, -0.12, 0.015)
 
     up = np.array([0, 1.0, 0])
     cam_pos = plane_pos - f * CAM_BACK + up * CAM_UP
