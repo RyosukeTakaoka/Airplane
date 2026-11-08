@@ -37,6 +37,7 @@ START_ALTITUDE = {
     "campus": campus.START_UP,
 }
 SECTION_COUNT = 3
+GAUNTLET_MODELS = ("wall", "crusher", "ironball")
 RING_GAP = (72.0, 18.0)       # リングの間隔(基本, ゆれ)
 CHECKPOINT_CLEAR = 45.0       # チェックポイントの前後は, 障害物を置かない(m)
 
@@ -57,6 +58,7 @@ class Layout:
         self.sections: list[dict] = []
         self.base, self.swing = ALTITUDE[course.kind]
         self.boss_gates = {}     # 区間ごとの, ボスの大きなゲートの z
+        self.gap_rings = set()   # かべのすき間の輪(id)
         bounds = np.linspace(0.0, -self.L, SECTION_COUNT + 1)
         self.bounds = [(float(bounds[i]), float(bounds[i + 1])) for i in range(SECTION_COUNT)]
 
@@ -151,6 +153,7 @@ class Layout:
             self._paris()
         if self.f.get("landmark") == "goldengate":
             self._golden_gate()
+        self._gauntlet()
         self._rings()
         self._birds()
         self._fix_rings()
@@ -195,7 +198,8 @@ class Layout:
                 p = self.point(z, lateral, up)
             kind = "boost" if k % boost_every == boost_every - 1 else "normal"
             # 倒れた木・アーチのそばには, ふつうの輪を置かない(そこは木・アーチ用の輪だけ).
-            if any(o.get("shape") == "capsule" and "move" not in o and -62.0 < o["p"][2] - z < 35.0 for o in self.obstacles):
+            if any(o.get("shape") == "capsule" and "move" not in o and -62.0 < o["p"][2] - z < 35.0 for o in self.obstacles) \
+                    or any(o.get("model") in GAUNTLET_MODELS and abs(o["p"][2] - z) < 32.0 for o in self.obstacles):
                 z -= RING_GAP[0] + rng.random() * RING_GAP[1]
                 k += 1
                 continue
@@ -246,6 +250,9 @@ class Layout:
         """障害物とかさなったリングは, 上へずらす(それでもだめなら, 取りのぞく)."""
         keep = []
         for r in self.rings:
+            if id(r) in self.gap_rings:
+                keep.append(r)          # かべのすき間の輪(かべと一緒に動く. わざとかべのそば)
+                continue
             p = np.array(r["p"], float)
             ok = False
             for lift in (0, 3, 6, 9, 12):
@@ -355,6 +362,84 @@ class Layout:
     # 動く敵・自然の仕掛け(ボスの区間と, そのあと普通に出てくる敵)
     # ------------------------------------------------------------------
 
+    def _gauntlet_spots(self, sec, every, rng):
+        """仕掛け(かべ・ブロック・鉄球)を置く z の一覧. チェックポイント・スタート・ほかの固い障害物から, はなす."""
+        a, b = self.bounds[sec]
+        out = []
+        for z in np.arange(a - 110.0, b + 150.0, -every):
+            z = float(z) + (rng.random() - 0.5) * every * 0.25
+            if z > -160.0 or z < b + 140.0 or not all(abs(z - bb) > 80.0 for _, bb in self.bounds[:-1]):
+                continue
+            if any(abs(o["p"][2] - z) < 75.0 for o in self.obstacles
+                   if "move" not in o and o.get("model") not in GAUNTLET_MODELS):
+                continue
+            if any(abs(o["p"][2] - z) < 60.0 for o in self.obstacles if o.get("model") in GAUNTLET_MODELS):
+                continue
+            # つむじ風のそばには置かない(流されて, よけられない).
+            if any(w.get("center") and abs(w["center"][2] - z) < 80.0 for w in self.winds):
+                continue
+            out.append(z)
+        return out
+
+    def _gauntlet(self):
+        """ゲームらしい仕掛け(ミニゲームの飛行機のコースのような):
+        - "walls": 道をふさぐ魔法のかべ. すき間(左・まん中・右)は 1 か所だけ. すき間に輪.
+        - "slide_walls": すき間が左右に動くかべ(輪も一緒に動く).
+        - "crushers": 道のまん中で上下する大きなブロック. 横へよける(輪はブロックの横).
+        - "balls": 道を横切って左右にゆれる大きな鉄球.
+        当たり判定は箱・球. 見た目はアプリが, この大きさから作る(model = wall / crusher / ironball)."""
+        f = self.f
+        rng = np.random.default_rng(self.c.seed + 501)
+        span, gap = 27.0, 5.5
+        for key in ("walls", "slide_walls"):
+            for sec, every in f.get(key, []):
+                for j, z in enumerate(self._gauntlet_spots(sec, every, rng)):
+                    r = self.right(z)
+                    d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+                    g = float(rng.choice([-5.5, 0.0, 5.5])) if key == "walls" else 0.0
+                    move = None
+                    if key == "slide_walls":
+                        move = dict(d=[d[0], 0.0, d[1]], amp=7.0, period=round(4.2 + rng.random() * 1.2, 2),
+                                    phase=round(rng.random() * 6.28, 2))
+                    ref = self.ref(z)
+                    bottom, top = ref - 6.0, ref + self.base + 30.0
+                    for lo, hi in ((-span - 8.0, g - gap), (g + gap, span + 8.0)):
+                        half = (hi - lo) / 2
+                        q = self.point(z, (lo + hi) / 2, 0.0)
+                        ob = dict(p=[round(float(q[0]), 2), round(ref, 2), round(float(q[2]), 2)],
+                                  r=round(math.hypot(half, 0.8), 2), top=round(top, 2), bottom=round(bottom, 2),
+                                  shape="box", a=[round(half, 2), 0.8], b=d, model="wall")
+                        if move:
+                            ob["move"] = move
+                        self.obstacles.append(ob)
+                    ring = self.add_ring(self.point(z, g, self.base), z, 2.8, "boost" if j % 3 == 2 else "normal",
+                                         move=move, slide=False)
+                    self.gap_rings.add(id(ring))
+                    # 手前の目じるしの輪(すき間の線の上). 動くかべでは, まん中.
+                    lead = self.add_ring(self.point(z + 46.0, g, self.base), z + 46.0, 2.7, "normal", slide=False)
+                    self.gap_rings.add(id(lead))
+        for sec, every in f.get("crushers", []):
+            for j, z in enumerate(self._gauntlet_spots(sec, every, rng)):
+                r = self.right(z)
+                d = [round(float(r[0]), 4), round(float(r[2]), 4)]
+                q = self.point(z, 0.0, 0.0)
+                y = self.ref(z) + self.base
+                move = dict(d=[0.0, 1.0, 0.0], amp=6.5, period=round(2.6 + rng.random() * 0.8, 2),
+                            phase=round(rng.random() * 6.28, 2))
+                self.obstacles.append(dict(p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)], r=6.5,
+                                           top=round(y + 4.5, 2), bottom=round(y - 4.5, 2), shape="box",
+                                           a=[4.5, 4.5], b=d, move=move, model="crusher"))
+                side = 1 if j % 2 == 0 else -1
+                self.add_ring(self.point(z, side * 11.5, self.base), z, 2.8, "normal", slide=False)
+        for sec, every in f.get("balls", []):
+            for j, z in enumerate(self._gauntlet_spots(sec, every, rng)):
+                r = self.right(z)
+                q = self.point(z, 0.0, self.base + 0.5)
+                move = dict(d=[round(float(r[0]), 4), 0.0, round(float(r[2]), 4)], amp=12.5,
+                            period=round(3.2 + rng.random() * 0.8, 2), phase=round(rng.random() * 6.28, 2))
+                self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=2.9, top=0.0, shape="sphere",
+                                           move=move, model="ironball"))
+
     def _hazards(self):
         f = self.f
         rng = self.rng
@@ -417,7 +502,8 @@ class Layout:
                 if last is not None and last - z < every:
                     continue
                 # 動かない障害物(アーチ・倒れた木・氷の柱)のそばには置かない(よけきれないので).
-                if any(abs(o["p"][2] - z) < 90.0 for o in self.obstacles if "move" not in o):
+                if any(abs(o["p"][2] - z) < 90.0 for o in self.obstacles
+                       if "move" not in o or o.get("model") in GAUNTLET_MODELS):
                     continue
                 # 岩の柱・崖のそばにも置かない(鳥をよけた先が岩, にならないように).
                 if self.tall_rock_near(z):

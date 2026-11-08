@@ -72,7 +72,10 @@ struct Autopilot {
             let off = acos(clamp(to.normalized().dot(heading), -1, 1))
             // 分かれ道では, 安全な方(番号 2)をえらぶ. 近道(番号 1)は上級者向け.
             let risky = session.world.data.rings[i].branch == 1
-            if (dist < 45 && off > 0.7) || risky, i + 1 < session.world.data.rings.count {
+            // かべのすき間の輪・かならずくぐるゲートは, あきらめない(そこしか通れない).
+            let gapRing = session.world.data.rings[i].required == true
+                || session.world.data.obstacles.contains { isGapRing(session.world.data.rings[i], of: $0) }
+            if ((dist < 45 && off > 0.7) && !gapRing) || risky, i + 1 < session.world.data.rings.count {
                 next = i + 1
             } else { break }
         }
@@ -91,7 +94,9 @@ struct Autopilot {
             let rp = ring.position(at: arrive)
             let dist = (rp - s.position).length
             // リングの手前(進入の線の上)をねらう. 近づくほどリングそのものへ.
-            target = rp - ring.facing * clamp(dist * 0.45, 0, 28)
+            // 大きなゲート(かならずくぐる)は, ななめに入っても通れるので, ほぼまっすぐゲートへ.
+            let lead: Float = ring.required == true ? 8 : 28
+            target = rp - ring.facing * clamp(dist * 0.45, 0, lead)
         } else {
             let ahead = s.position.z - 60
             let p = world.pathPoint(z: ahead)
@@ -115,7 +120,15 @@ struct Autopilot {
             let tq = session.time + d / max(s.speed, 1)
             if let i = world.obstacleHit(at: q, scale: 1.25, time: tq) {
                 let o = world.data.obstacles[i]
-                if o.shape == "box" {
+                if o.model == "wall" {
+                    // 魔法のかべ: すき間(すき間の輪)の方へ.
+                    let gapRing = world.data.rings.first { isGapRing($0, of: o) }
+                    let gp = gapRing?.position(at: tq) ?? o.position(at: tq)
+                    dodgeTurn = (gp - s.position).dot(right) > 0 ? 1 : -1
+                } else if o.model == "crusher" {
+                    // 上下するブロック: ブロックのない側へ.
+                    dodgeTurn = (s.position - o.position(at: tq)).dot(right) > 0 ? 1 : -1
+                } else if o.shape == "box" {
                     // 建物: 道のまん中の方へ戻る(人もそうする).
                     let mid = world.pathPoint(z: q.z)
                     dodgeTurn = (Vec3(mid.x, 0, q.z) - s.position).dot(right) > 0 ? 1 : -1
@@ -170,6 +183,15 @@ struct Autopilot {
         if s.isStalled { pitch = -0.6 }
         return FlightInput(turn: turn, pitch: clamp(pitch, -1, 1))
     }
+}
+
+/// かべ(model = wall)のすき間の輪か: かべの面から 3 m 以内で, かべの横はばの中にある輪.
+func isGapRing(_ r: CourseData.Ring, of o: CourseData.Obstacle) -> Bool {
+    guard o.model == "wall", let b = o.b, b.count > 1, let a = o.a else { return false }
+    let dx = r.p[0] - o.p[0], dz = r.p[2] - o.p[2]
+    let along = dx * b[0] + dz * b[1]            // かべの横の向き
+    let across = -dx * b[1] + dz * b[0]          // かべの面からの距離
+    return abs(across) < 3 && abs(along) < a[0] + 14
 }
 
 /// 1 回飛ばして結果を返す(失敗したら, そこで終わり).

@@ -538,6 +538,22 @@ def floor_along(terrain: Terrain, x: float, z: float, radius: float = 5.0) -> fl
     return float(np.max(terrain.collision_height(x + ox, z + oz)))
 
 
+def oil_magnate(lay, L: float) -> dict:
+    """ワープの輪の手前で待っている石油王(大きさ 4 倍 = 約 12 m). 道の右の, 低い所に立つ."""
+    z = -L + 45.0
+    best = None
+    for lat in (24.0, 28.0, 32.0, -24.0, -28.0, -32.0):
+        q = lay.point(z, lat, 0.0)
+        y = lay.ground(float(q[0]), float(q[2]))
+        if best is None or y < best[0] - 1.0:
+            best = (y, q)
+    y, q = best
+    f = lay.forward(z)
+    yaw = math.atan2(-f[0], -f[2])            # 顔(+Z)を, 飛んでくる方(道の手前)へ
+    return dict(model="OilMagnate", p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)],
+                yaw=round(yaw, 3), scale=4.0)
+
+
 def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
     L = course.length
     px, forward = lay.px, lay.forward
@@ -605,6 +621,7 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         farHeightfield=f"{course.id}_far",
         sections=lay.sections,
         gates=lay.gates(),
+        characters=[oil_magnate(lay, L)],
         collectibles=lay.collectibles,
         winds=lay.winds,
     )

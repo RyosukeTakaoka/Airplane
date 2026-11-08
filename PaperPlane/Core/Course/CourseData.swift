@@ -60,6 +60,14 @@ struct CourseData: Codable, Equatable {
         var boss: Boss?
     }
 
+    /// 景色の中のキャラクター. model は Models の USDZ の名前. 顔は +Z を向いた形で作ってある.
+    struct Character: Codable, Equatable {
+        var model: String
+        var p: [Float]
+        var yaw: Float
+        var scale: Float
+    }
+
     /// 集めるもの(宝石・灯り). クリアとは関係ない.
     struct Collectible: Codable, Equatable {
         var p: [Float]
@@ -243,6 +251,8 @@ struct CourseData: Codable, Equatable {
     var gates: [Finish]?
     var collectibles: [Collectible]?
     var winds: [WindZone]?
+    /// 景色の中に立つキャラクター(石油王など). 当たり判定はない.
+    var characters: [Character]?
     /// 地面すれすれを飛ぶと点が増えるコース.
     var lowBonus: Bool?
     /// 空気の粒の種類(花びら・雪・ほたる など). 無いときは地形の種類で決まる.
