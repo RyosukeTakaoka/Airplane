@@ -141,6 +141,8 @@ struct GameSession {
     init(spec: PlaneSpec, world: CourseWorld, tuning: FlightTuning = .standard) {
         self.spec = spec
         self.world = world
+        var tuning = tuning
+        tuning.worldSpeed = world.data.speed
         self.tuning = tuning
         self.model = FlightModel(spec: spec, tuning: tuning)
         let sections = world.data.sectionList
@@ -338,6 +340,12 @@ struct GameSession {
             effectiveInput.pitch = autoPitch()
         }
         model.step(&state, input: effectiveInput, wind: world, time: time, dt: dt)
+        if tuning.autoAltitude, phase == .flying, !state.isStalled {
+            // 速く飛んで曲がると, 揚力が大きすぎて機首を下げても浮き上がる. 高さが自動のときは,
+            // 上下の速さを直接ねらいへ近づける(遊ぶ人は高さを動かせないので, 道すじの高さを必ず守る).
+            let (wantVy, _) = autoClimb()
+            state.velocity.y += (wantVy - state.velocity.y) * min(1, 3 * dt)
+        }
 
         // リング.
         for r in rings.update(from: before, to: state.position, time: time) {
@@ -498,7 +506,8 @@ struct GameSession {
     }
 
     /// 「左右だけ」の操作のときの, 自動の上下: 道すじの高さ(地面より 3 m 以上上)へ, なめらかに近づける.
-    private func autoPitch() -> Float {
+    /// 高さが自動のとき: ねらう上下の速さ(m/s)と, 高さのずれ.
+    private func autoClimb() -> (wantVy: Float, err: Float) {
         let p = state.position
         // 少し先(0.4 秒後)の道すじの高さをねらう. 地面が上がってくるなら, 早めに(1.2 秒先まで見て)上がる.
         let v = state.velocity.horizontal
@@ -508,7 +517,11 @@ struct GameSession {
             target = max(target, world.surfaceHeight(x: q.x, z: q.z) + 3.5 - Float(k) * 0.4)
         }
         let err = target - p.y
-        let wantVy = clamp(err * 1.4, -9, 11)
+        return (clamp(err * 1.4, -9, 11), err)
+    }
+
+    private func autoPitch() -> Float {
+        let (wantVy, err) = autoClimb()
         return clamp((wantVy - state.velocity.y) * 0.16 + err * 0.03, -1, 1)
     }
 
@@ -551,7 +564,7 @@ struct GameSession {
         let d = hit - c
         // ゲートの面をどこで越えても, 必ず「通った」か「外を通った」になる
         // (遠くを越えたのを数えないと, ゲートを過ぎたのに区間が進まなくなるため).
-        let inside = d.horizontal.length < max(g.r * 2.8, 18) && abs(d.y) < max(g.r * 2.6, 17)
+        let inside = d.horizontal.length < max(g.r * 7, 45) && abs(d.y) < max(g.r * 3.5, 25)
         return inside ? .inside : .outside
     }
 }

@@ -135,8 +135,10 @@ struct FlightTuning: Equatable, Codable {
     var yawScale: Float
     /// 高さは自動(左右だけの操作). true のとき, 上下の入力は使わず, コースの道すじの高さを飛ぶ.
     var autoAltitude: Bool
+    /// ワールドごとの速さの倍率(`CourseData.speed`. 最初のワールドは少しゆっくり). 無いときは 1.
+    var worldSpeed: Float?
     /// 速さの倍率. 左右だけの操作のときは, 上下を考えなくていいぶん速くする(疾走感).
-    var speedScale: Float { autoAltitude ? 1.15 : 1 }
+    var speedScale: Float { (autoAltitude ? 1.3 : 1) * (worldSpeed ?? 1) }
 
     init(difficulty: Difficulty = .normal, turn: TurnFeel = .normal, autoAltitude: Bool = false) {
         self.autoAltitude = autoAltitude

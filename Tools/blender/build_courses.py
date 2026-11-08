@@ -629,6 +629,8 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         collectibles=lay.collectibles,
         winds=lay.winds,
     )
+    if course.features.get("speed"):
+        data["speed"] = course.features["speed"]       # 最初のワールドは, じゅうたんを少しゆっくりに
     if course.features.get("low"):
         data["lowBonus"] = True
     if course.features.get("ambient"):

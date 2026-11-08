@@ -316,6 +316,8 @@ struct CourseData: Codable, Equatable {
     var winds: [WindZone]?
     /// 景色の中に立つキャラクター(石油王など). 当たり判定はない.
     var characters: [Character]?
+    /// じゅうたんの速さの倍率(最初のワールドは少しゆっくり). 無いときは 1.
+    var speed: Float?
     /// 地面すれすれを飛ぶと点が増えるコース.
     var lowBonus: Bool?
     /// 空気の粒の種類(花びら・雪・ほたる など). 無いときは地形の種類で決まる.

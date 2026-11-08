@@ -311,7 +311,8 @@ extension CourseScene {
     static func updateLightning(_ e: Entity, pulse: CourseData.Pulse, time: Float, wallTime: Float) {
         let u = pulse.cycle(at: time)
         let active = u < pulse.on
-        let warnFrom = 1 - min(0.6 / max(pulse.period, 0.1), 0.4)
+        // 落ちる 1 秒前から, うすく光って知らせる(見てから よけられるように).
+        let warnFrom = 1 - min(1.0 / max(pulse.period, 0.1), 0.45)
         let warning = !active && u > warnFrom
         for child in e.children {
             switch child.name {

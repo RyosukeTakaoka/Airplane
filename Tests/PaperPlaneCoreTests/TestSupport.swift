@@ -55,6 +55,9 @@ func flatWorld(length: Float = 3000, startHeight: Float = 40, rings: [CourseData
 /// リングの手前の「進入する線」をねらい, 速さが落ちたら機首を下げる.
 struct Autopilot {
     var aggressiveness: Float = 1
+    /// 輪をねらうか. false のときは, ゴールをめざす人のように飛ぶ: 道にそって, 障害物をよけるだけ
+    /// (輪はマリオのコインのようなおまけ. かならずくぐるゲートと, かべのすき間だけはねらう).
+    var chaseRings = true
 
     func input(for session: GameSession) -> FlightInput {
         let s = session.state
@@ -79,11 +82,19 @@ struct Autopilot {
                 next = i + 1
             } else { break }
         }
+        if !chaseRings {
+            // 次の「かならずくぐるゲート」が近くにあるときだけ, それをねらう. ふつうの輪は無視.
+            let req = world.data.rings.indices.first { i in
+                let r = world.data.rings[i]
+                return r.required == true && r.p[2] < s.position.z && s.position.z - r.p[2] < 160
+            }
+            next = req
+        }
         // 区間の終わりのゲート(またはワープの輪)が, 次の輪より手前なら, ゲートをねらう.
         let gate: CourseData.Finish? = session.section < session.sections.count - 1
             ? session.gate(after: session.section) : world.data.finish
         let ringZ = next.map { session.world.data.rings[$0].p[2] } ?? -.infinity
-        if let g = gate, g.p[2] > ringZ, s.position.z > g.p[2] {
+        if let g = gate, g.p[2] > ringZ, s.position.z > g.p[2], chaseRings || s.position.z - g.p[2] < 150 {
             let gp = vec(g.p)
             let dist = (gp - s.position).length
             target = gp - vec(g.f).normalized() * clamp(dist * 0.45, 0, 28)
@@ -115,16 +126,30 @@ struct Autopilot {
         let dir = s.velocity.normalized()
         let right = dir.cross(.up).normalized(or: .right)
         var dodgeTurn: Float = 0, dodgePitch: Float = 0
+        var aimGap: Vec3?
         for d in stride(from: Float(5), through: max(40, s.speed * 1.9), by: 3) {
             let q = s.position + dir * d
             let tq = session.time + d / max(s.speed, 1)
             if let i = world.obstacleHit(at: q, scale: 1.25, time: tq) {
                 let o = world.data.obstacles[i]
+                // 仕掛けのそばの「通れる所」を示す輪(気球の列のすき間など)が見えていれば, そこへ(人もそうする).
+                let marked: Set<String> = ["mine", "balloon", "tether", "lavaball", "fallrock", "lightning", "gondola",
+                                           "swinglog", "crane", "crusher", "blade", "windmill"]
+                if let m = o.model, marked.contains(m),
+                   let r = world.data.rings.first(where: { abs($0.p[2] - o.p[2]) < 14 && world.obstacleHit(at: $0.position(at: tq), scale: 1.25, time: tq) == nil }) {
+                    aimGap = r.position(at: tq)
+                    break
+                }
                 if o.model == "wall" {
                     // 魔法のかべ: すき間(すき間の輪)の方へ.
                     let gapRing = world.data.rings.first { isGapRing($0, of: o) }
                     let gp = gapRing?.position(at: tq) ?? o.position(at: tq)
-                    dodgeTurn = (gp - s.position).dot(right) > 0 ? 1 : -1
+                    if gapRing != nil {
+                        // すき間の輪が分かっているときは, そこへまっすぐ(大回りしない).
+                        aimGap = gp
+                    } else {
+                        dodgeTurn = (gp - s.position).dot(right) > 0 ? 1 : -1
+                    }
                 } else if o.model == "crusher" {
                     // 上下するブロック: ブロックのない側へ.
                     dodgeTurn = (s.position - o.position(at: tq)).dot(right) > 0 ? 1 : -1
@@ -133,9 +158,14 @@ struct Autopilot {
                     // 頭の上の横木(門の上の石など)に当たりそう: 横へ回りこむ.
                     dodgeTurn = (s.position - o.position(at: tq)).dot(right) > 0 ? 1 : -1
                 } else if o.shape == "box" {
-                    // 建物: 道のまん中の方へ戻る(人もそうする).
+                    // 建物: 道のまん中の方へ戻る(人もそうする). ただし道のまん中に立つ建物(時計台など)は, よける.
                     let mid = world.pathPoint(z: q.z)
-                    dodgeTurn = (Vec3(mid.x, 0, q.z) - s.position).dot(right) > 0 ? 1 : -1
+                    let op = o.position(at: tq)
+                    if abs(op.x - mid.x) < (o.a?.first ?? o.r) + 2 {
+                        dodgeTurn = (s.position - op).dot(right) > 0 ? 1 : -1
+                    } else {
+                        dodgeTurn = (Vec3(mid.x, 0, q.z) - s.position).dot(right) > 0 ? 1 : -1
+                    }
                 } else if o.shape == "capsule", session.tuning.autoAltitude {
                     // 左右だけのとき: 倒れた木の, 短い方のはしへ(木のない側へ)よける.
                     let a = vec(o.a ?? o.p), b = vec(o.b ?? o.p)
@@ -164,16 +194,24 @@ struct Autopilot {
                 let l = q - right * 10, r = q + right * 10
                 let hl = world.surfaceHeight(x: l.x, z: l.z), hr = world.surfaceHeight(x: r.x, z: r.z)
                 dodgeTurn = hr < hl ? 1 : -1
+                // 高さが自動のとき: 道から外れていたら, 道のまん中へ戻る(低い方へ逃げると, 曲がり角の外の崖へ行ってしまう).
+                let mid = world.pathPoint(z: q.z)
+                let off = (Vec3(mid.x, 0, q.z) - s.position).dot(right)
+                if session.tuning.autoAltitude, abs(off) > 6 { dodgeTurn = off > 0 ? 1 : -1 }
                 if ahead - q.y < 6 { dodgePitch = 0.6 }
                 break
             }
         }
-        if dodgeTurn != 0 || dodgePitch != 0 {
-            to = to + right * (dodgeTurn * 25)
+        if let g = aimGap {
+            to = g - s.position
+        } else if dodgeTurn != 0 || dodgePitch != 0 {
+            // 速いほど, 少しの横の向きで大きくそれるので, 押し出しは控えめに.
+            to = to + right * (dodgeTurn * 25 * clamp(40 / max(s.speed, 1), 0.6, 1))
         }
         let desiredHeading = atan2(to.x, -to.z)
         let headingError = wrapAngle(desiredHeading - s.heading)
-        var turn = clamp(headingError * 2.6 * aggressiveness, -1, 1)
+        // 速いほど, 同じ向きのずれでも大きく切る(速いと, 向きを直すあいだに遠くまで流されるため).
+        var turn = clamp(headingError * 2.6 * max(1, s.speed / 34) * aggressiveness, -1, 1)
         let horizontalDistance = max(to.horizontal.length, 1)
         let desiredClimb = clamp(to.y / horizontalDistance, -0.35, 0.25)
         let climbNow = s.velocity.y / max(s.speed, 1)
@@ -183,7 +221,8 @@ struct Autopilot {
         pitch -= slow * 1.2
         if dodgeTurn != 0 { turn = clamp(turn + dodgeTurn * 0.8, -1, 1) }
         if dodgePitch != 0 { pitch = dodgePitch }
-        if session.altitude < 3 { pitch = max(pitch, 0.6); turn *= 0.3 }
+        // 上下も操作するときだけ: 地面が近いと, 機首を上げ, 深く傾けない(高さが自動のときは, 曲がり続ける).
+        if session.altitude < 3, !session.tuning.autoAltitude { pitch = max(pitch, 0.6); turn *= 0.3 }
         if s.isStalled { pitch = -0.6 }
         return FlightInput(turn: turn, pitch: clamp(pitch, -1, 1))
     }
@@ -221,12 +260,20 @@ func flyWorld(_ world: CourseWorld, pilot: Autopilot = Autopilot(), tuning: Flig
     let frame: Float = 1.0 / 60.0
     var t: Float = 0
     var fails = 0
+    // 人は, やり直すたびに少しずつちがう飛び方をする(動く仕掛けとの合い方も変わる).
+    // 失敗したら, その区間は「人に近い自動操縦」(毎回ちがう seed)で飛びなおす.
+    var retry: HumanPilot?
+    var retrySection = -1
     while !session.isCleared && t < maxTime && fails < 30 {
         if session.isFailed {
             fails += 1
             session.respawn()
+            retry = HumanPilot(seed: UInt32(fails * 7 + 3))
+            retrySection = session.section
         }
-        _ = session.advance(by: frame, input: pilot.input(for: session))
+        if retry != nil, session.section != retrySection { retry = nil }
+        let input = retry != nil ? retry!.input(for: session) : pilot.input(for: session)
+        _ = session.advance(by: frame, input: input)
         t += frame
     }
     return (session, fails)
