@@ -60,7 +60,7 @@ struct CourseData: Codable, Equatable {
         var boss: Boss?
     }
 
-    /// 景色の中のキャラクター. model は Models の USDZ の名前. 顔は +Z を向いた形で作ってある.
+    /// 景色の中のキャラクター. model は Models の USDZ の名前(顔は -Z を向いた形). yaw は Y のまわりの回転.
     struct Character: Codable, Equatable {
         var model: String
         var p: [Float]

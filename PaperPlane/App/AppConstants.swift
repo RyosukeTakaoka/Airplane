@@ -16,6 +16,10 @@ enum AppConstants {
         "snowhills": 2, "stonemeadow": 3, "valley": 3, "icecanyon": 3, "clouds": 3, "soarin": 3,
     ]
 
+    /// 最後の映像のステージ(ソアリン)を流す速さ(1 = ふつう). 声や音楽の高さは変えない.
+    /// ルールは映像の時刻で進むので, 速さを変えても輪の位置とずれない.
+    static let videoStageRate: Float = 1.4
+
     /// ランキングに表示する人数.
     static let leaderboardLimit = 50
 

@@ -539,19 +539,23 @@ def floor_along(terrain: Terrain, x: float, z: float, radius: float = 5.0) -> fl
 
 
 def oil_magnate(lay, L: float) -> dict:
-    """ワープの輪の手前で待っている石油王(大きさ 4 倍 = 約 12 m). 道の右の, 低い所に立つ."""
+    """ワープの輪の手前で待っている石油王(0.8 m のモデルの 22 倍 = 約 18 m. 木より大きく). 道の横の, 低い所に立つ."""
     z = -L + 45.0
     best = None
-    for lat in (24.0, 28.0, 32.0, -24.0, -28.0, -32.0):
+    for lat in (24.0, 28.0, 32.0, 40.0, 50.0, -24.0, -28.0, -32.0, -40.0, -50.0):
         q = lay.point(z, lat, 0.0)
         y = lay.ground(float(q[0]), float(q[2]))
+        if lay.c.kind in ("coast", "lake") and y < 0.5:
+            continue                        # 海の上には立たせない
         if best is None or y < best[0] - 1.0:
             best = (y, q)
     y, q = best
     f = lay.forward(z)
-    yaw = math.atan2(-f[0], -f[2])            # 顔(+Z)を, 飛んでくる方(道の手前)へ
-    return dict(model="OilMagnate", p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)],
-                yaw=round(yaw, 3), scale=4.0)
+    # モデル(Rider.usdz. じゅうたんに乗る人と同じ. 高さ 0.8 m・顔は -Z)を Y のまわりに yaw 回すと,
+    # 顔は (-sin yaw, 0, -cos yaw) を向く. それを, 飛んでくる方(-f)へ.
+    yaw = math.atan2(f[0], f[2])
+    return dict(model="Rider", p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)],
+                yaw=round(yaw, 3), scale=22.0)
 
 
 def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:

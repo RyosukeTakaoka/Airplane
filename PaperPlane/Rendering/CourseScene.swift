@@ -39,14 +39,18 @@ final class CourseScene {
     private var items: [ItemVisual] = []
     private var windEntities: [Entity] = []
 
-    /// 動く敵(鳥・雪玉). wings は鳥のつばさ(はばたかせる).
+    /// 動く敵(鳥・雪玉)と, ゲームらしい仕掛け(魔法のかべ・上下するブロック・鉄球). wings は鳥のつばさ(はばたかせる).
     struct MoverVisual {
+        enum Kind { case bird, roller, still }
         let entity: Entity
         let wings: [ModelEntity]
         let data: CourseData.Obstacle
-        let isBird: Bool
+        /// bird: 進む向きを向いて, はばたく. roller: 転がる(雪玉・鉄球). still: 向きは変えない(かべ・ブロック).
+        let kind: Kind
     }
     private var movers: [MoverVisual] = []
+    /// 景色の中のキャラクター(ゴールの手前で待つ石油王).
+    private var characters: [(entity: Entity, data: CourseData.Character)] = []
     private var waterfallEntities: [Entity] = []
     private var vortexEntities: [Entity] = []
     private var avalanche: Entity?
@@ -170,6 +174,7 @@ final class CourseScene {
         scene.addUpdrafts(assets: assets)
         scene.addWinds(assets: assets)
         scene.addHazards(assets: assets)
+        scene.addCharacters(assets: assets)
         try scene.addClouds(assets: assets, quality: quality)
         try scene.addSky(assets: assets)
         progress(1.0)
@@ -328,11 +333,16 @@ final class CourseScene {
                 }
                 e.scale = SIMD3(repeating: 1.7)
                 root.addChild(e)
-                movers.append(MoverVisual(entity: e, wings: wings, data: o, isBird: true))
+                movers.append(MoverVisual(entity: e, wings: wings, data: o, kind: .bird))
             case "snowball":
                 let e = ModelEntity(mesh: .generateSphere(radius: o.r), materials: [snow])
                 root.addChild(e)
-                movers.append(MoverVisual(entity: e, wings: [], data: o, isBird: false))
+                movers.append(MoverVisual(entity: e, wings: [], data: o, kind: .roller))
+            case "wall", "crusher", "ironball":
+                let e = o.model == "wall" ? Self.magicWall(o) : o.model == "crusher" ? Self.crusher(o) : Self.ironBall(o)
+                e.position = o.position(at: 0)
+                root.addChild(e)
+                movers.append(MoverVisual(entity: e, wings: [], data: o, kind: o.model == "ironball" ? .roller : .still))
             default:
                 break
             }
@@ -425,6 +435,117 @@ final class CourseScene {
             e.isEnabled = false
             root.addChild(e)
             avalanche = e
+        }
+    }
+
+    // MARK: - ゲームらしい仕掛け(見た目)
+
+    /// 箱の横の向き b = [x, z] を, Y のまわりの回転にする(箱の X が b を向く).
+    static func yaw(of o: CourseData.Obstacle) -> simd_quatf {
+        let bx = o.b?.first ?? 1, bz = (o.b?.count ?? 0) > 1 ? o.b![1] : 0
+        return simd_quatf(angle: atan2(-bz, bx), axis: SIMD3(0, 1, 0))
+    }
+
+    /// 魔法のかべ: うすく光る半とうめいの板と, 光るふち(すき間の側がよく見えるように).
+    /// 当たり判定(`CourseData.Obstacle` の box)と同じ大きさ: はば 2a[0]・高さ bottom〜top.
+    static func magicWall(_ o: CourseData.Obstacle) -> Entity {
+        let hw = o.a?.first ?? o.r
+        let bottom = o.bottom ?? (o.p[1] - 6)
+        let h = max(o.top - bottom, 1)
+        let midY = (o.top + bottom) / 2 - o.p[1]
+        let e = Entity()
+        e.orientation = yaw(of: o)
+        var panel = UnlitMaterial()
+        panel.color = .init(tint: UIColor(red: 0.62, green: 0.38, blue: 1.0, alpha: 1))
+        panel.blending = .transparent(opacity: .init(floatLiteral: 0.38))
+        panel.faceCulling = .none
+        let board = ModelEntity(mesh: .generateBox(size: SIMD3(hw * 2, h, 0.3)), materials: [panel])
+        board.position = SIMD3(0, midY, 0)
+        e.addChild(board)
+        // ふち: 両はしの柱と, 上の横木(明るい金色).
+        var edge = UnlitMaterial()
+        edge.color = .init(tint: UIColor(red: 1.0, green: 0.86, blue: 0.45, alpha: 1))
+        for x in [-hw, hw] {
+            let post = ModelEntity(mesh: .generateBox(size: SIMD3(0.7, h, 0.7)), materials: [edge])
+            post.position = SIMD3(x, midY, 0)
+            e.addChild(post)
+        }
+        let beam = ModelEntity(mesh: .generateBox(size: SIMD3(hw * 2, 0.5, 0.5)), materials: [edge])
+        beam.position = SIMD3(0, o.top - o.p[1], 0)
+        e.addChild(beam)
+        // 板の模様: 横の光る線を何本か(遠くからでも「かべ」と分かるように).
+        var line = UnlitMaterial()
+        line.color = .init(tint: UIColor(red: 0.85, green: 0.72, blue: 1.0, alpha: 1))
+        line.blending = .transparent(opacity: .init(floatLiteral: 0.7))
+        var y = bottom - o.p[1] + 4
+        while y < o.top - o.p[1] - 2 {
+            let l = ModelEntity(mesh: .generateBox(size: SIMD3(hw * 2, 0.18, 0.35)), materials: [line])
+            l.position = SIMD3(0, y, 0)
+            e.addChild(l)
+            y += 4.5
+        }
+        return e
+    }
+
+    /// 上下する大きな石のブロック. まん中に, 気をつけての赤い光の帯.
+    static func crusher(_ o: CourseData.Obstacle) -> Entity {
+        let hw = o.a?.first ?? o.r, hd = (o.a?.count ?? 0) > 1 ? o.a![1] : hw
+        let bottom = o.bottom ?? (o.p[1] - hw)
+        let h = max(o.top - bottom, 1)
+        let e = Entity()
+        e.orientation = yaw(of: o)
+        var stone = PhysicallyBasedMaterial()
+        stone.baseColor = .init(tint: UIColor(red: 0.52, green: 0.50, blue: 0.47, alpha: 1))
+        stone.roughness = .init(floatLiteral: 0.92)
+        let block = ModelEntity(mesh: .generateBox(size: SIMD3(hw * 2, h, hd * 2), cornerRadius: 0.5), materials: [stone])
+        block.position = SIMD3(0, (o.top + bottom) / 2 - o.p[1], 0)
+        e.addChild(block)
+        var glow = UnlitMaterial()
+        glow.color = .init(tint: UIColor(red: 1.0, green: 0.35, blue: 0.2, alpha: 1))
+        let band = ModelEntity(mesh: .generateBox(size: SIMD3(hw * 2 + 0.2, 0.6, hd * 2 + 0.2)), materials: [glow])
+        band.position = block.position
+        e.addChild(band)
+        // 上と下のとげ(4 つずつ).
+        var dark = PhysicallyBasedMaterial()
+        dark.baseColor = .init(tint: UIColor(white: 0.22, alpha: 1))
+        dark.metallic = .init(floatLiteral: 0.7)
+        dark.roughness = .init(floatLiteral: 0.45)
+        let spike = MeshResource.generateCone(height: 1.6, radius: 0.7)
+        for sy: Float in [-1, 1] {
+            for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] as [(Float, Float)] {
+                let c = ModelEntity(mesh: spike, materials: [dark])
+                c.position = block.position + SIMD3(sx * hw * 0.5, sy * (h / 2 + 0.7), sz * hd * 0.5)
+                if sy < 0 { c.orientation = simd_quatf(angle: .pi, axis: SIMD3(1, 0, 0)) }
+                e.addChild(c)
+            }
+        }
+        return e
+    }
+
+    /// 左右にゆれる鉄球: 黒い金属の玉と, 光る帯.
+    static func ironBall(_ o: CourseData.Obstacle) -> Entity {
+        var metal = PhysicallyBasedMaterial()
+        metal.baseColor = .init(tint: UIColor(red: 0.20, green: 0.21, blue: 0.24, alpha: 1))
+        metal.metallic = .init(floatLiteral: 0.9)
+        metal.roughness = .init(floatLiteral: 0.35)
+        let ball = ModelEntity(mesh: .generateSphere(radius: o.r), materials: [metal])
+        var glow = UnlitMaterial()
+        glow.color = .init(tint: UIColor(red: 1.0, green: 0.62, blue: 0.2, alpha: 1))
+        let band = ModelEntity(mesh: .generateCylinder(height: 0.45, radius: o.r * 1.02), materials: [glow])
+        band.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3(1, 0, 0))
+        ball.addChild(band)
+        return ball
+    }
+
+    /// 景色の中のキャラクター(`CourseData.characters`). モデルが無ければ何も出さない.
+    func addCharacters(assets: AssetLibrary) {
+        for c in world.data.characters ?? [] {
+            guard let e = try? assets.model(c.model) else { continue }
+            e.scale = SIMD3(repeating: c.scale)
+            e.position = vec(c.p)
+            e.orientation = simd_quatf(angle: c.yaw, axis: SIMD3(0, 1, 0))
+            root.addChild(e)
+            characters.append((e, c))
         }
     }
 
@@ -566,18 +687,32 @@ final class CourseScene {
             let dir = vec(mv.d).normalized()
             let angle = courseTime * 2 * .pi / max(mv.period, 0.1) + mv.phase
             let moving = cos(angle) >= 0 ? dir : -dir
-            if m.isBird {
+            switch m.kind {
+            case .bird:
                 m.entity.orientation = simd_quatf(from: SIMD3(0, 0, -1), to: simd_normalize(moving.horizontal.normalized(or: .forward)))
                 let flap = sin(time * 9 + Float(i) * 1.3) * 0.75
                 if m.wings.count == 2 {
                     m.wings[0].orientation = simd_quatf(angle: -flap, axis: SIMD3(0, 0, 1))
                     m.wings[1].orientation = simd_quatf(angle: flap, axis: SIMD3(0, 0, 1))
                 }
-            } else {
+            case .roller:
                 let roll = (m.data.offset(at: courseTime).length * (cos(angle) >= 0 ? 1 : -1)) / max(m.data.r, 0.1)
                 let axis = Vec3(0, 1, 0).cross(dir).normalized(or: .right)
                 m.entity.orientation = simd_quatf(angle: roll, axis: axis)
+            case .still:
+                break
             }
+        }
+        // 石油王: ゆっくり左右にゆれて, ときどき小さくはねる(手をふって待っているように).
+        for (i, c) in characters.enumerated() {
+            let near = abs(c.data.p[2] - camera.z) < 900
+            if c.entity.isEnabled != near { c.entity.isEnabled = near }
+            guard near else { continue }
+            let t = time + Float(i) * 1.7
+            let hop = max(0, sin(t * 2.4)) * 0.05 * c.data.scale
+            c.entity.position = vec(c.data.p) + Vec3(0, hop, 0)
+            c.entity.orientation = simd_quatf(angle: c.data.yaw, axis: SIMD3(0, 1, 0))
+                * simd_quatf(angle: sin(t * 1.2) * 0.07, axis: SIMD3(0, 0, 1))
         }
         for e in waterfallEntities {
             let near = abs(e.position.z - camera.z) < 600

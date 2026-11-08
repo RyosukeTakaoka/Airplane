@@ -87,8 +87,13 @@ final class VideoStageController {
         do {
             let data = try CourseCatalog.videoStage()
             if let url = Bundle.main.url(forResource: data.video, withExtension: data.videoExt) {
-                let p = AVPlayer(url: url)
+                let item = AVPlayerItem(url: url)
+                // 速く流しても, 声や音楽の高さが変わらないように.
+                item.audioTimePitchAlgorithm = .spectral
+                let p = AVPlayer(playerItem: item)
                 p.actionAtItemEnd = .pause
+                // play() はこの速さで流す(AppConstants.videoStageRate).
+                p.defaultRate = AppConstants.videoStageRate
                 player = p
                 hasVideo = true
             }
@@ -211,10 +216,10 @@ final class VideoStageController {
 
         if !isPaused, started, s.phase == .playing, !seeking {
             // 映像の時刻に合わせて進める(映像が無いときは, 画面の時間で).
-            var step = dt
+            var step = dt * AppConstants.videoStageRate
             if let player, player.timeControlStatus == .playing {
                 let t = Float(player.currentTime().seconds)
-                step = clamp(t - s.time, 0, 0.1)
+                step = clamp(t - s.time, 0, 0.1 * AppConstants.videoStageRate)
             } else if player != nil {
                 step = 0
             }
