@@ -326,8 +326,6 @@ struct CourseData: Codable, Equatable {
     var laneHalfWidth: Float?
     /// 曲がり角の矢印の看板: [x, y, z, 向き(+1 = 右へ曲がる / -1 = 左)]. 見た目だけ(当たり判定なし).
     var arrows: [[Float]]?
-    /// 地面すれすれを飛ぶと点が増えるコース.
-    var lowBonus: Bool?
     /// 空気の粒の種類(花びら・雪・ほたる など). 無いときは地形の種類で決まる.
     var ambientFX: String?
 

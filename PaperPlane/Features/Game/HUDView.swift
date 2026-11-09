@@ -23,8 +23,7 @@ struct HUDView: View {
             }
             Spacer()
             HStack(alignment: .bottom) {
-                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft,
-                           lowFlying: hud.lowFlying)
+                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft)
                 Spacer()
                 // 知らせ(強風・ボスのゲート)は, 画面の下のまん中にまとめる.
                 // 上は区間の名前や「チェックポイント!」などが出るので, 重ならないように.
@@ -250,7 +249,6 @@ struct SpeedGauge: View {
     let altitude: Float
     let stalled: Bool
     let updraft: Bool
-    var lowFlying = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -267,9 +265,7 @@ struct SpeedGauge: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("高さ").font(Theme.font(12, .bold)).opacity(0.6)
                 Text(String(format: "%.0fm", max(altitude, 0))).font(Theme.font(24)).monospacedDigit()
-                if lowFlying {
-                    Label("すれすれ!", systemImage: "sparkles").font(Theme.font(12, .bold)).foregroundStyle(Theme.coral)
-                } else if updraft {
+                if updraft {
                     Label("上昇中", systemImage: "arrow.up").font(Theme.font(12, .bold)).foregroundStyle(Theme.leaf)
                 }
             }

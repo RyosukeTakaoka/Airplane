@@ -57,7 +57,6 @@ final class FlightController {
         var sectionProgress: Float = 0
         /// 横風の向き(画面の右が +). 風が無ければ nil.
         var wind: Float?
-        var lowFlying = false
         /// 雪崩までの距離(m). 追いかけられていないときは nil.
         var chaser: Float?
         /// ボスの区間の名前(ボスのときだけ).
@@ -413,7 +412,6 @@ final class FlightController {
         hud.chaser = s.isOver ? nil : s.chaserDistance
         hud.boss = s.currentSection.boss?.title
         hud.ringsNeeded = s.isOver ? nil : s.requiredGatesLeft
-        hud.lowFlying = world?.data.lowBonus == true && s.altitude < GameSession.lowFlyHeight && s.phase == .flying
         if let w = world?.crosswindDirection(at: s.state.position) {
             // 画面の右(機体の右)へ向かう風を +.
             let right = s.state.basis.right.horizontal.normalized()
@@ -506,8 +504,6 @@ final class FlightController {
             case .hitSideWall:
                 // 道のはしの魔法のかべ(失敗ではない. 押しもどされるだけ).
                 sound.play(.skid, gain: 0.6)
-            case .lowFlying(let on):
-                if on { show("すれすれ!", .gold) }
             case .bossStarted(let boss):
                 sound.play(.boss)
                 show(boss.title, .boss)

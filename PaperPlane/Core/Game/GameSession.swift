@@ -71,7 +71,6 @@ struct GameSession {
         /// 道のはしの(見えない)かべに当たった. 失敗ではなく, 押しもどされるだけ.
         case hitSideWall
         case crosswind(Bool)
-        case lowFlying(Bool)
         /// ボスの区間に入った / 突破した.
         case bossStarted(CourseData.Boss)
         case bossCleared(CourseData.Boss)
@@ -127,7 +126,6 @@ struct GameSession {
     private var inUpdraft = false
     private var warnedOffCourse = false
     private var inWind = false
-    private var lowFlying = false
     private var lastTouch: Float = -10
     /// リング・集めるものが, どの区間にあるか.
     private let ringSection: [Int]
@@ -139,8 +137,6 @@ struct GameSession {
     static let collectRadius: Float = 2.6
     /// 道のはしのかべに, いまふれているか(音を 1 回だけ鳴らすため).
     private var touchingSideWall = false
-    /// 「すれすれ」とみなす地面からの高さ(m).
-    static let lowFlyHeight: Float = 3.5
 
     init(spec: PlaneSpec, world: CourseWorld, tuning: FlightTuning = .standard) {
         self.spec = spec
@@ -324,7 +320,6 @@ struct GameSession {
         inUpdraft = false
         warnedOffCourse = false
         inWind = false
-        lowFlying = false
         phase = .launching(elapsed: 0)
     }
 
@@ -439,16 +434,6 @@ struct GameSession {
         if windy != inWind {
             inWind = windy
             events.append(.crosswind(windy))
-        }
-
-        // すれすれボーナス.
-        if world.data.lowBonus == true, phase == .flying {
-            let low = altitude < Self.lowFlyHeight
-            if low { score.lowFlyTime += dt }
-            if low != lowFlying {
-                lowFlying = low
-                events.append(.lowFlying(low))
-            }
         }
 
         // コースから外れそう.

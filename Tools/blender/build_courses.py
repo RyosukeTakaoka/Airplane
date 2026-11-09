@@ -634,8 +634,6 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         data["arrows"] = lay.turn_arrows()               # 曲がり角の矢印の看板
     if course.features.get("speed"):
         data["speed"] = course.features["speed"]       # 最初のワールドは, じゅうたんを少しゆっくりに
-    if course.features.get("low"):
-        data["lowBonus"] = True
     if course.features.get("ambient"):
         data["ambientFX"] = course.features["ambient"]
     return data
