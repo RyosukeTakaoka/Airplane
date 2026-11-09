@@ -498,10 +498,8 @@ final class FlightController {
                 hud.offCourse = far
                 if far { show("コースにもどろう", .warning) }
             case .crosswind(let on):
-                if on {
-                    show("強風に注意!", .warning)
-                    sound.play(.skid, gain: 0.5)
-                }
+                // 強風の知らせは, 画面の下の「強風」の表示だけにする(上の文字と重ならないように).
+                if on { sound.play(.skid, gain: 0.5) }
             case .hitSideWall:
                 // 道のはしの魔法のかべ(失敗ではない. 押しもどされるだけ).
                 sound.play(.skid, gain: 0.6)

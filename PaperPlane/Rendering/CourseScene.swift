@@ -57,6 +57,8 @@ final class CourseScene {
     private var avalanche: Entity?
     /// 道のはしの魔法のかべ(左・右). 近づいたときだけ光って見える.
     private var sideWalls: [ModelEntity] = []
+    /// 曲がり角の矢印の看板(z と一緒に. 遠いものは消す).
+    private var arrowSigns: [(entity: Entity, z: Float)] = []
     private var rainbowTexture: TextureResource?
     private var chunks: [(entity: Entity, zMax: Float, zMin: Float)] = []
     private var waterEntities: [ModelEntity] = []
@@ -179,6 +181,7 @@ final class CourseScene {
         scene.addHazards(assets: assets)
         scene.addCharacters(assets: assets)
         scene.addSideWalls()
+        scene.addArrowSigns()
         try scene.addClouds(assets: assets, quality: quality)
         try scene.addSky(assets: assets)
         progress(1.0)
@@ -618,6 +621,44 @@ final class CourseScene {
         }
     }
 
+    /// 曲がり角の矢印の看板(`CourseData.arrows`). 黒い板に, 光る黄色の「>>>」. 道の向きの正面を向く.
+    func addArrowSigns() {
+        guard let list = world.data.arrows, !list.isEmpty else { return }
+        var board = UnlitMaterial()
+        board.color = .init(tint: UIColor(white: 0.08, alpha: 1))
+        var chev = UnlitMaterial()
+        chev.color = .init(tint: UIColor(red: 1.0, green: 0.85, blue: 0.1, alpha: 1))
+        let boardMesh = MeshResource.generateBox(size: SIMD3(9, 3.6, 0.3), cornerRadius: 0.3)
+        let bar = MeshResource.generateBox(size: SIMD3(0.55, 2.0, 0.2))
+        for a in list where a.count >= 4 {
+            let p = Vec3(a[0], a[1], a[2]), turn: Float = a[3] >= 0 ? 1 : -1
+            let e = Entity()
+            e.position = p
+            // 道の向き(少し先へ向かう向き)の正面を向ける. 板の +Z が, 飛んでくる人の方.
+            let ahead = world.pathPoint(z: p.z - 5).x - world.pathPoint(z: p.z + 5).x
+            e.orientation = Self.facing(horizontal: Vec3(ahead, 0, -10))
+            e.addChild(ModelEntity(mesh: boardMesh, materials: [board]))
+            for k in -1...1 {
+                // 「>」1 つ = 2 本の棒を ±45° に組む. turn が -1 なら左向き「<」.
+                for (dy, ang) in [(Float(0.48), Float.pi / 4), (Float(-0.48), -Float.pi / 4)] {
+                    let b = ModelEntity(mesh: bar, materials: [chev])
+                    b.position = SIMD3(Float(k) * 2.4 * turn, dy, 0.2)
+                    b.orientation = simd_quatf(angle: ang * turn, axis: SIMD3(0, 0, 1))
+                    e.addChild(b)
+                }
+            }
+            // 支柱(地面まで).
+            let ground = world.surfaceHeight(x: p.x, z: p.z)
+            let h = max(p.y - 1.8 - ground, 0.5)
+            let pole = ModelEntity(mesh: .generateBox(size: SIMD3(0.4, h, 0.4)), materials: [board])
+            pole.position = SIMD3(0, -1.8 - h / 2, -0.2)
+            e.addChild(pole)
+            e.isEnabled = false
+            root.addChild(e)
+            arrowSigns.append((e, p.z))
+        }
+    }
+
     /// 道のはしのかべを, じゅうたんのそばに置き, 近いほど濃く光らせる.
     private func updateSideWalls(plane: Vec3) {
         guard let half = world.data.laneHalfWidth, sideWalls.count == 2 else { return }
@@ -858,6 +899,10 @@ final class CourseScene {
             if near { e.orientation = simd_quatf(angle: time * 2.6, axis: SIMD3(0, 1, 0)) }
         }
         updateSideWalls(plane: plane)
+        for a in arrowSigns {
+            let near = a.z < camera.z + 20 && a.z > camera.z - 700
+            if a.entity.isEnabled != near { a.entity.isEnabled = near }
+        }
         if let a = avalanche {
             if let z = chaserZ {
                 if !a.isEnabled { a.isEnabled = true }

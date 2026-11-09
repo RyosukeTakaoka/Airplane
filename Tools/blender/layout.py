@@ -431,9 +431,36 @@ class Layout:
                 last = t
 
     def lane_half_width(self):
-        """道のはしのかべの位置(道の中心から m). 輪がかべの外にならないように, 輪より 6 m 外."""
+        """道のはしのかべの位置(道の中心から m).
+        地形で決める: 道の横で, 地面が「飛ぶ高さの半分」まで上がる所(峡谷なら斜面のなかほど)まではいける.
+        道にそって 25 m ごとに左右を調べ, 狭い方から 2 割の所の値にする(ところどころ広い所があっても, 外へ出すぎない).
+        輪より 6 m 外・28〜44 m のあいだ. 魔法のかべ(外のはし 60 m)が動いても, 横から回りこめない."""
+        if getattr(self, "_half_cache", None) is not None:
+            return self._half_cache
         far = max([abs(r["p"][0] - self.px(r["p"][2])) for r in self.rings] + [0.0])
-        return round(max(24.0, far + 6.0), 1)
+        self._half_cache = round(min(44.0, max(far + 6.0, self.terrain_half())), 1)
+        return self._half_cache
+
+    def terrain_half(self):
+        """地形だけで決める道のはば(半分). 輪を置く前にも使える(列の仕掛けを, はしまで広げるため).
+        広い野原でも 36 m まで(はしが広すぎると, はしを飛んで仕掛けを全部よけられてしまう)."""
+        if getattr(self, "_terrain_half", None) is not None:
+            return self._terrain_half
+        widths = []
+        for z in np.arange(-60.0, -self.L + 40.0, -25.0):
+            z = float(z)
+            limit_y = self.ref(z) + 0.5 * self.base
+            for side in (-1.0, 1.0):
+                w = 60.0
+                for lat in np.arange(8.0, 60.0, 2.0):
+                    q = self.point(z, side * float(lat), 0.0)
+                    if self.ground(float(q[0]), float(q[2])) >= limit_y:
+                        w = float(lat)
+                        break
+                widths.append(w)
+        terrain = float(np.percentile(widths, 20)) if widths else 30.0
+        self._terrain_half = min(36.0, max(28.0, terrain))
+        return self._terrain_half
 
     def _near_lane(self, o, width=28.0):
         """障害物が, 飛ぶ道(中心から width m)にかかっているか. 道の外の建物などは数えない."""
@@ -515,7 +542,7 @@ class Layout:
                     ref = self.ref(z)
                     bottom, top = ref - 6.0, ref + self.base + 30.0
                     # 外がわは, 道のはしのかべより十分外まで(動くかべが端へ動いても, 横からは通れない).
-                    outer = 44.0
+                    outer = 60.0
                     for lo, hi in ((-outer, g - gap), (g + gap, outer)):
                         half = (hi - lo) / 2
                         q = self.point(z, (lo + hi) / 2, 0.0)
@@ -676,8 +703,9 @@ class Layout:
 
         for sec, every in self._feature("mines"):
             for j, z in enumerate(self._spots("mines", sec, every, rng, every / 2)):
-                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
-                free = int(rng.integers(0, len(lanes)))
+                edge = self.terrain_half() - 3.0          # 列は道のはしのかべの近くまで(はしからは よけられない)
+                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
+                free = int(rng.integers(1, len(lanes) - 1))
                 for k, lat in enumerate(lanes):
                     if k == free or (hard < 0.5 and k == (free + 3) % len(lanes)):
                         continue
@@ -692,8 +720,9 @@ class Layout:
         for sec, every in self._feature("balloons"):
             for j, z in enumerate(self._spots("balloons", sec, every, rng, every / 2)):
                 rt = self.right(z)
-                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
-                free = int(rng.integers(0, len(lanes)))
+                edge = self.terrain_half() - 3.0
+                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
+                free = int(rng.integers(1, len(lanes) - 1))
                 move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=2.5, period=round(6.0 + rng.random() * 2.0, 2),
                             phase=round(rng.random() * 6.28, 2))
                 for k, lat in enumerate(lanes):
@@ -1038,6 +1067,27 @@ class Layout:
                 t = t * t * (3 - 2 * t)
                 return ya + (yb - ya) * t
         return pts[-1][1]
+
+    def turn_arrows(self) -> list[list[float]]:
+        """曲がり角の矢印の看板: [x, y, z, 向き(+1 = 右へ曲がる / -1 = 左)].
+        先 120 m で道の向きが 0.35 rad 以上 変わる所の手前, カーブの外がわ・飛ぶ高さに置く(200 m に 1 つまで)."""
+        def heading(z):
+            f = self.forward(z)
+            return math.atan2(float(f[0]), float(-f[2]))
+        out, last = [], None
+        half = self.lane_half_width()
+        for z in np.arange(-120.0, -self.L + 150.0, -20.0):
+            z = float(z)
+            d = heading(z - 120.0) - heading(z)
+            if abs(d) < 0.35 or (last is not None and last - z < 200.0):
+                continue
+            turn = 1.0 if d > 0 else -1.0
+            zs = z + 10.0
+            q = self.point(zs, -turn * (half - 4.0), 0.0)
+            y = max(self.lane_y(zs) + 1.5, self.ground(float(q[0]), float(q[2])) + 4.0)
+            out.append([round(float(q[0]), 2), round(float(y), 2), round(float(q[2]), 2), turn])
+            last = z
+        return out
 
     def _gems_to_flying_height(self):
         """宝石(灯り)を, じゅうたんが実際に飛ぶ高さに置き直す(高さは自動なので, ずれていると取れない).

@@ -202,6 +202,20 @@ struct Autopilot {
                 break
             }
         }
+        if aimGap == nil, dodgeTurn == 0 {
+            // 魔法のかべは遠くから見えるので, 160 m 手前から すき間(すき間の輪)へ向かう(人もそうする).
+            let ahead = world.data.obstacles.filter { $0.model == "wall" && s.position.z - $0.p[2] > 10 && s.position.z - $0.p[2] < 160 }
+            // (かべまでのあいだに, ほかの仕掛けがあるときは, まずそれをよける.)
+            if let w = ahead.max(by: { $0.p[2] < $1.p[2] }),
+               !world.data.obstacles.contains(where: { o in
+                   guard let m = o.model, m != "wall", m != "bird" else { return false }
+                   return o.p[2] < s.position.z + 5 && o.p[2] > w.p[2] + 8
+               }),
+               let r = world.data.rings.first(where: { isGapRing($0, of: w) }) {
+                let arrive = session.time + (r.position(at: session.time) - s.position).length / max(s.speed, 1)
+                aimGap = r.position(at: arrive)
+            }
+        }
         if let g = aimGap {
             to = g - s.position
         } else if dodgeTurn != 0 || dodgePitch != 0 {
