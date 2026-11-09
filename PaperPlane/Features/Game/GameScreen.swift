@@ -17,6 +17,9 @@ struct GameScreen: View {
             controlLayer
 
             if controller.loadState == .ready {
+                if controller.hud.splash > 0.01 {
+                    WaterSplashOverlay(amount: controller.hud.splash).allowsHitTesting(false)
+                }
                 HUDView(hud: controller.hud, course: controller.course)
                     .allowsHitTesting(false)
                 if controller.phase == .aiming, !controller.isPaused {
@@ -335,5 +338,31 @@ struct CountdownView: View {
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: number)
         .allowsHitTesting(true)
+    }
+}
+
+
+/// 滝の水しぶき: 画面のまわりから白い水が流れ, まん中もかすむ(滝に入ると前が見えにくい).
+struct WaterSplashOverlay: View {
+    let amount: Float
+
+    var body: some View {
+        let a = Double(amount)
+        ZStack {
+            Color(red: 0.86, green: 0.93, blue: 1.0).opacity(0.55 * a)
+            RadialGradient(colors: [.white.opacity(0.35 * a), .white.opacity(0.95 * a)],
+                           center: .center, startRadius: 80, endRadius: 700)
+            // 水のすじ(上から流れ落ちる白い線).
+            GeometryReader { geo in
+                ForEach(0..<14, id: \.self) { i in
+                    let x = geo.size.width * CGFloat((Double(i) * 0.137).truncatingRemainder(dividingBy: 1.0))
+                    Capsule()
+                        .fill(Color.white.opacity(0.7 * a))
+                        .frame(width: 6 + CGFloat(i % 3) * 4, height: geo.size.height * 0.6)
+                        .position(x: x, y: geo.size.height * (0.3 + 0.05 * Double(i % 4)))
+                }
+            }
+        }
+        .ignoresSafeArea()
     }
 }

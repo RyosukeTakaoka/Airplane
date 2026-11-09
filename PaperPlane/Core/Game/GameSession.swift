@@ -240,6 +240,16 @@ struct GameSession {
         return idx.filter { !rings.isCollected($0) }.count
     }
 
+    /// 滝の中にいる強さ(0〜1). 高さは自動なので, 滝に当たっても下へは落ちない. かわりに画面が水しぶきで見えにくくなる.
+    var waterfallSplash: Float {
+        var k: Float = 0
+        for u in world.data.updrafts where u.kind == "waterfall" {
+            let s = world.updraftStrength(u, at: state.position)
+            k = max(k, clamp(-s / max(-u.strength, 0.1) * 2.5, 0, 1))
+        }
+        return k
+    }
+
     /// 雪崩までの距離(m). 小さいほど危ない.
     var chaserDistance: Float? {
         chaserZ.map { $0 - state.position.z }

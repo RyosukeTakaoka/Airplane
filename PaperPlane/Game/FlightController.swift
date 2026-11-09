@@ -49,6 +49,8 @@ final class FlightController {
         var offCourse = false
         var score = 0
         var inUpdraft = false
+        /// 滝の水しぶき(0〜1). 画面を白くかくす. 滝をぬけても少しのあいだ残る.
+        var splash: Float = 0
         var section = 0
         var sectionCount = 3
         var sectionTitle = ""
@@ -404,6 +406,7 @@ final class FlightController {
         hud.stalled = s.state.isStalled
         hud.score = s.score.total
         hud.inUpdraft = s.state.verticalWind > 2.5
+        hud.splash = max(s.waterfallSplash, hud.splash - 0.06)
         hud.section = s.section
         hud.sectionTitle = s.currentSection.title
         hud.sectionProgress = s.sectionProgress

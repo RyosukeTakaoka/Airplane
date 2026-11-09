@@ -577,7 +577,8 @@ class Layout:
                 q = self.point(z, 0.0, 0.0)
                 y = self.ref(z) + self.base
                 # 左右に動く(高さは自動なので, 上下の動きは意味がなかった).
-                move = dict(d=[d[0], 0.0, d[1]], amp=round(9.0 + 5.0 * hard, 2), period=round(3.0 + rng.random() * 0.8, 2),
+                camp = max(9.0 + 5.0 * hard, self.terrain_half() - (4.5 + 1.5 * hard) - 3.0)   # はしまで動く
+                move = dict(d=[d[0], 0.0, d[1]], amp=round(camp, 2), period=round(3.4 + rng.random() * 0.8, 2),
                             phase=round(rng.random() * 6.28, 2))
                 ch = 4.5 + 1.5 * hard          # ブロックの大きさの半分(横)
                 self.obstacles.append(dict(p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)], r=round(ch * 1.45, 2),
@@ -587,8 +588,11 @@ class Layout:
             for j, z in enumerate(self._spots("balls", sec, every, rng)):
                 r = self.right(z)
                 q = self.point(z, 0.0, self.base + 0.5)
-                move = dict(d=[round(float(r[0]), 4), 0.0, round(float(r[2]), 4)], amp=14.0 + 6.0 * hard,
-                            period=round(3.8 - 1.0 * hard + rng.random() * 0.8, 2), phase=round(rng.random() * 6.28, 2))
+                # 道のはしのかべの近くまでゆれる(はしを飛んでも, よけられない). 速さは前と同じくらい.
+                base_amp = 14.0 + 6.0 * hard
+                amp = max(base_amp, self.terrain_half() - 6.0)
+                move = dict(d=[round(float(r[0]), 4), 0.0, round(float(r[2]), 4)], amp=round(amp, 2),
+                            period=round((3.8 - 1.0 * hard + rng.random() * 0.8) * (amp / base_amp) ** 0.5, 2), phase=round(rng.random() * 6.28, 2))
                 self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=round(2.5 + 1.3 * hard, 2), top=0.0, shape="sphere",
                                            move=move, model="ironball"))
 
@@ -664,7 +668,7 @@ class Layout:
             for j, z in enumerate(self._spots("windmills", sec, every, rng, every / 2)):
                 side = 1 if j % 2 == 0 else -1
                 R = 13.0
-                hub_lat = side * 9.0
+                hub_lat = side * max(9.0, self.terrain_half() - 14.0)   # 羽根が道のはしまでとどく
                 q = self.point(z, hub_lat, 0.0)
                 fl = self.floor(float(q[0]), float(q[2]), 4.0)
                 hub_y = max(self.ref(z) + self.base + 6.0, fl + R + 2.0)
@@ -692,9 +696,10 @@ class Layout:
         for sec, every in self._feature("swing_logs"):
             for j, z in enumerate(self._spots("swing_logs", sec, every, rng, every / 2)):
                 rt, fw = self.right(z), self.forward(z)
-                L = 24.0
+                samp = max(13.0 + 4.0 * hard, self.terrain_half() - 6.0)
+                L = samp + 10.0
                 q = self.point(z, 0.0, self.base)
-                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=13.0 + 4.0 * hard, period=round(3.8 - 0.6 * hard + rng.random() * 0.8, 2),
+                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=samp, period=round(3.8 - 0.6 * hard + rng.random() * 0.8, 2),
                             phase=round(rng.random() * 6.28, 2), kind="swing", length=L)
                 self._ob(p=q, r=1.3, top=0.0, shape="capsule", a=q - fw * 4.5, b=q + fw * 4.5, move=move,
                          model="swinglog")
@@ -703,8 +708,9 @@ class Layout:
 
         for sec, every in self._feature("mines"):
             for j, z in enumerate(self._spots("mines", sec, every, rng, every / 2)):
-                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
-                free = int(rng.integers(0, len(lanes)))
+                edge = self.terrain_half() - 3.0          # 列は道のはしのかべの近くまで(はしからは よけられない)
+                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
+                free = int(rng.integers(1, len(lanes) - 1))
                 for k, lat in enumerate(lanes):
                     if k == free or (hard < 0.5 and k == (free + 3) % len(lanes)):
                         continue
@@ -719,8 +725,9 @@ class Layout:
         for sec, every in self._feature("balloons"):
             for j, z in enumerate(self._spots("balloons", sec, every, rng, every / 2)):
                 rt = self.right(z)
-                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
-                free = int(rng.integers(0, len(lanes)))
+                edge = self.terrain_half() - 3.0
+                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
+                free = int(rng.integers(1, len(lanes) - 1))
                 move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=2.5, period=round(6.0 + rng.random() * 2.0, 2),
                             phase=round(rng.random() * 6.28, 2))
                 for k, lat in enumerate(lanes):
@@ -738,7 +745,8 @@ class Layout:
 
         for sec, every in self._feature("volcano"):
             for j, z in enumerate(self._spots("volcano", sec, every, rng, every / 2)):
-                lanes = [-16.0, -8.0, 0.0, 8.0, 16.0]
+                e6 = self.terrain_half() - 6.0
+                lanes = [-e6, -e6 / 2, 0.0, e6 / 2, e6]
                 free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free:
@@ -757,9 +765,10 @@ class Layout:
             for j, z in enumerate(self._spots("cranes", sec, every, rng, every / 2)):
                 rt, fw = self.right(z), self.forward(z)
                 side = 1 if j % 2 == 0 else -1
-                L = 26.0
+                camp = max(14.0 + 4.0 * hard, self.terrain_half() - 6.0)
+                L = camp + 12.0
                 q = self.point(z, 0.0, self.base)
-                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=14.0 + 4.0 * hard, period=round(4.2 - 0.6 * hard + rng.random() * 1.0, 2),
+                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=camp, period=round(4.2 - 0.6 * hard + rng.random() * 1.0, 2),
                             phase=round(rng.random() * 6.28, 2), kind="swing", length=L)
                 # 鉄骨の束(横 2.6 m・前後 8 m・高さ 3 m の箱). 横の向き = 道の右.
                 self._ob(p=q, r=4.4, top=float(q[1]) + 1.5, bottom=float(q[1]) - 1.5, shape="box", a=[1.3, 4.0],
@@ -776,17 +785,18 @@ class Layout:
                 pos0 = []
                 for k in range(2):
                     ph = phase + k * math.pi
-                    move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=22.0, period=period, phase=round(ph, 2))
+                    move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=round(self.terrain_half() - 2.0, 2), period=period, phase=round(ph, 2))
                     self._ob(p=q, r=2.6, top=float(q[1]) + 1.7, bottom=float(q[1]) - 1.7, shape="box", a=[1.9, 1.9],
                              b=[float(rt[0]), float(rt[2])], move=move, model="gondola", group=g)
-                    pos0.append(22.0 * math.sin(ph))
+                    pos0.append((self.terrain_half() - 2.0) * math.sin(ph))
                 # 時刻 0 にゴンドラのいない所に輪.
                 lat = max((-12.0, -4.0, 4.0, 12.0), key=lambda L_: min(abs(L_ - p_) for p_ in pos0))
                 self._safe_ring(z, lat)
 
         for sec, every in self._feature("rockfall"):
             for j, z in enumerate(self._spots("rockfall", sec, every, rng, every / 2)):
-                lanes = [-16.0, -8.0, 0.0, 8.0, 16.0]
+                e6 = self.terrain_half() - 6.0
+                lanes = [-e6, -e6 / 2, 0.0, e6 / 2, e6]
                 free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free:
@@ -804,7 +814,8 @@ class Layout:
 
         for sec, every in self._feature("lightning"):
             for j, z in enumerate(self._spots("lightning", sec, every, rng, every / 2)):
-                lanes = [-18.0, -9.0, 0.0, 9.0, 18.0]
+                e6 = self.terrain_half() - 6.0
+                lanes = [-e6, -e6 / 2, 0.0, e6 / 2, e6]
                 free = int(rng.integers(0, len(lanes)))
                 period = round(2.8 + rng.random() * 0.6, 2)
                 rt = self.right(z)
@@ -861,7 +872,8 @@ class Layout:
                     continue
                 # 上から何度も落ちてくる雪玉(岩). 飛ぶ高さを通って落ちる. まん中の列にも落ちる.
                 # (前は地面の近くを転がっていて, じゅうたんの高さに来なかった.)
-                lanes = [-14.0, -7.0, 0.0, 7.0, 14.0]
+                e6 = self.terrain_half() - 6.0
+                lanes = [-e6, -e6 / 2, 0.0, e6 / 2, e6]
                 pick = [0.0] + [lanes[i] for i in rng.permutation([0, 1, 3, 4])[:2]]
                 lane_y = self.ref(z) + self.base
                 for k, lat in enumerate(pick):
