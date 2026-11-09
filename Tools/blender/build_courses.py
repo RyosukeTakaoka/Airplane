@@ -629,6 +629,8 @@ def course_json(course: CourseDef, terrain: Terrain, chunks, rng, lay) -> dict:
         collectibles=lay.collectibles,
         winds=lay.winds,
     )
+    if course.features.get("mix"):
+        data["laneHalfWidth"] = lay.lane_half_width()   # 道のはしの(近づくと光る)魔法のかべ
     if course.features.get("speed"):
         data["speed"] = course.features["speed"]       # 最初のワールドは, じゅうたんを少しゆっくりに
     if course.features.get("low"):

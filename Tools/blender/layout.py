@@ -421,12 +421,18 @@ class Layout:
                 bend = max(math.acos(max(-1.0, min(1.0, float(np.dot(self.forward(z + d0), self.forward(z - 20.0))))))
                            for d0 in (80.0, 160.0))
                 if bend > 0.25:
-                    choices = [t for t in choices if t not in ("walls", "slide_walls")] or choices
+                    # すき間が 1 つだけの仕掛け(かべ・気球の列・浮き玉の列)は, 曲がりながらでは通れないので置かない.
+                    choices = [t for t in choices if t not in ("walls", "slide_walls", "balloons", "mines")] or choices
                 t = choices[0]
                 if t in queue:
                     queue.remove(t)
                 self.mixed.setdefault(t, []).append((sec, z))
                 last = t
+
+    def lane_half_width(self):
+        """道のはしのかべの位置(道の中心から m). 輪がかべの外にならないように, 輪より 6 m 外."""
+        far = max([abs(r["p"][0] - self.px(r["p"][2])) for r in self.rings] + [0.0])
+        return round(max(24.0, far + 6.0), 1)
 
     def _near_lane(self, o, width=28.0):
         """障害物が, 飛ぶ道(中心から width m)にかかっているか. 道の外の建物などは数えない."""
@@ -507,7 +513,9 @@ class Layout:
                                     phase=round(rng.random() * 6.28, 2))
                     ref = self.ref(z)
                     bottom, top = ref - 6.0, ref + self.base + 30.0
-                    for lo, hi in ((-span - 8.0, g - gap), (g + gap, span + 8.0)):
+                    # 外がわは, 道のはしのかべより十分外まで(動くかべが端へ動いても, 横からは通れない).
+                    outer = 44.0
+                    for lo, hi in ((-outer, g - gap), (g + gap, outer)):
                         half = (hi - lo) / 2
                         q = self.point(z, (lo + hi) / 2, 0.0)
                         ob = dict(p=[round(float(q[0]), 2), round(ref, 2), round(float(q[2]), 2)],
@@ -522,26 +530,37 @@ class Layout:
                     # 手前の目じるしの輪(すき間の線の上). 動くかべでは, まん中.
                     lead = self.add_ring(self.point(z + 46.0, g, self.base), z + 46.0, 2.7, "normal", slide=False)
                     self.gap_rings.add(id(lead))
+                    if key == "slide_walls" and hard >= 0.7:
+                        # コンボ(後ろのワールドだけ): 動くかべをぬけた すぐ先に, 止まったブロック.
+                        # すき間をぬけたら, すぐ横へよけないといけない.
+                        zc = z - 30.0
+                        lat = float(rng.choice([-6.0, -2.5, 2.5, 6.0]))
+                        qc = self.point(zc, lat, 0.0)
+                        yc = self.ref(zc) + self.base
+                        rc = self.right(zc)
+                        self.obstacles.append(dict(p=[round(float(qc[0]), 2), round(yc, 2), round(float(qc[2]), 2)], r=4.0,
+                                                   top=round(yc + 5.0, 2), bottom=round(yc - 5.0, 2), shape="box",
+                                                   a=[3.0, 2.0], b=[round(float(rc[0]), 4), round(float(rc[2]), 4)],
+                                                   model="crusher"))
         for sec, every in self._feature("crushers"):
             for j, z in enumerate(self._spots("crushers", sec, every, rng)):
                 r = self.right(z)
                 d = [round(float(r[0]), 4), round(float(r[2]), 4)]
                 q = self.point(z, 0.0, 0.0)
                 y = self.ref(z) + self.base
-                move = dict(d=[0.0, 1.0, 0.0], amp=6.5, period=round(2.6 + rng.random() * 0.8, 2),
+                # 左右に動く(高さは自動なので, 上下の動きは意味がなかった).
+                move = dict(d=[d[0], 0.0, d[1]], amp=round(9.0 + 5.0 * hard, 2), period=round(3.0 + rng.random() * 0.8, 2),
                             phase=round(rng.random() * 6.28, 2))
                 ch = 4.5 + 1.5 * hard          # ブロックの大きさの半分(横)
                 self.obstacles.append(dict(p=[round(float(q[0]), 2), round(y, 2), round(float(q[2]), 2)], r=round(ch * 1.45, 2),
                                            top=round(y + 4.5, 2), bottom=round(y - 4.5, 2), shape="box",
                                            a=[round(ch, 2), 4.5], b=d, move=move, model="crusher"))
-                side = 1 if j % 2 == 0 else -1
-                self.add_ring(self.point(z, side * (ch + 7.0), self.base), z, 2.8, "normal", slide=False)
         for sec, every in self._feature("balls"):
             for j, z in enumerate(self._spots("balls", sec, every, rng)):
                 r = self.right(z)
                 q = self.point(z, 0.0, self.base + 0.5)
-                move = dict(d=[round(float(r[0]), 4), 0.0, round(float(r[2]), 4)], amp=10.0 + 5.5 * hard,
-                            period=round(3.6 - 1.1 * hard + rng.random() * 0.8, 2), phase=round(rng.random() * 6.28, 2))
+                move = dict(d=[round(float(r[0]), 4), 0.0, round(float(r[2]), 4)], amp=14.0 + 6.0 * hard,
+                            period=round(3.8 - 1.0 * hard + rng.random() * 0.8, 2), phase=round(rng.random() * 6.28, 2))
                 self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=round(2.5 + 1.3 * hard, 2), top=0.0, shape="sphere",
                                            move=move, model="ironball"))
 
@@ -647,7 +666,7 @@ class Layout:
                 rt, fw = self.right(z), self.forward(z)
                 L = 24.0
                 q = self.point(z, 0.0, self.base)
-                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=9.0 + 2.0 * hard, period=round(3.6 - 0.6 * hard + rng.random() * 0.8, 2),
+                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=13.0 + 4.0 * hard, period=round(3.8 - 0.6 * hard + rng.random() * 0.8, 2),
                             phase=round(rng.random() * 6.28, 2), kind="swing", length=L)
                 self._ob(p=q, r=1.3, top=0.0, shape="capsule", a=q - fw * 4.5, b=q + fw * 4.5, move=move,
                          model="swinglog")
@@ -656,24 +675,25 @@ class Layout:
 
         for sec, every in self._feature("mines"):
             for j, z in enumerate(self._spots("mines", sec, every, rng, every / 2)):
-                lanes = [-15.0, -9.0, -3.0, 3.0, 9.0, 15.0]
+                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
                 free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free or (hard < 0.5 and k == (free + 3) % len(lanes)):
                         continue
                     zz = z + (rng.random() - 0.5) * 14.0
                     q = self.point(zz, lat, self.base)
-                    move = dict(d=[0.0, 1.0, 0.0], amp=2.6, period=round(2.4 + rng.random() * 1.2, 2),
+                    rr = self.right(zz)
+                    move = dict(d=[float(rr[0]), 0.0, float(rr[2])], amp=3.0, period=round(2.4 + rng.random() * 1.2, 2),
                                 phase=round(rng.random() * 6.28, 2))
-                    self._ob(p=q, r=1.7, top=0.0, shape="sphere", move=move, model="mine")
+                    self._ob(p=q, r=1.9, top=0.0, shape="sphere", move=move, model="mine")
                 self._safe_ring(z, lanes[free])
 
         for sec, every in self._feature("balloons"):
             for j, z in enumerate(self._spots("balloons", sec, every, rng, every / 2)):
                 rt = self.right(z)
-                lanes = [-16.0, -8.0, 0.0, 8.0, 16.0]
+                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
                 free = int(rng.integers(0, len(lanes)))
-                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=2.0, period=round(6.0 + rng.random() * 2.0, 2),
+                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=2.5, period=round(6.0 + rng.random() * 2.0, 2),
                             phase=round(rng.random() * 6.28, 2))
                 for k, lat in enumerate(lanes):
                     if k == free:
@@ -690,16 +710,16 @@ class Layout:
 
         for sec, every in self._feature("volcano"):
             for j, z in enumerate(self._spots("volcano", sec, every, rng, every / 2)):
-                lanes = [-12.0, -4.0, 4.0, 12.0]
+                lanes = [-16.0, -8.0, 0.0, 8.0, 16.0]
                 free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free:
                         continue
                     q = self.point(z + (rng.random() - 0.5) * 10.0, lat, 0.0)
                     gy = self.ground(float(q[0]), float(q[2]))
-                    top = self.ref(z) + self.base + 30.0
-                    bottom = gy - 4.0
-                    move = dict(d=[0.0, 1.0, 0.0], amp=(top - bottom) / 2, period=round(2.4 + rng.random() * 0.8, 2),
+                    top = self.ref(z) + self.base + 14.0
+                    bottom = gy - 2.0
+                    move = dict(d=[0.0, 1.0, 0.0], amp=(top - bottom) / 2, period=round(1.9 + rng.random() * 0.6, 2),
                                 phase=round(rng.random() * 6.28, 2), kind="saw")
                     self._ob(p=[q[0], (top + bottom) / 2, q[2]], r=2.2, top=0.0, shape="sphere", move=move,
                              model="lavaball", bottom=gy)
@@ -711,7 +731,7 @@ class Layout:
                 side = 1 if j % 2 == 0 else -1
                 L = 26.0
                 q = self.point(z, 0.0, self.base)
-                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=10.0 + 2.0 * hard, period=round(4.0 - 0.6 * hard + rng.random() * 1.0, 2),
+                move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=14.0 + 4.0 * hard, period=round(4.2 - 0.6 * hard + rng.random() * 1.0, 2),
                             phase=round(rng.random() * 6.28, 2), kind="swing", length=L)
                 # 鉄骨の束(横 2.6 m・前後 8 m・高さ 3 m の箱). 横の向き = 道の右.
                 self._ob(p=q, r=4.4, top=float(q[1]) + 1.5, bottom=float(q[1]) - 1.5, shape="box", a=[1.3, 4.0],
@@ -728,26 +748,27 @@ class Layout:
                 pos0 = []
                 for k in range(2):
                     ph = phase + k * math.pi
-                    move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=20.0, period=period, phase=round(ph, 2))
+                    move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=22.0, period=period, phase=round(ph, 2))
                     self._ob(p=q, r=2.6, top=float(q[1]) + 1.7, bottom=float(q[1]) - 1.7, shape="box", a=[1.9, 1.9],
                              b=[float(rt[0]), float(rt[2])], move=move, model="gondola", group=g)
-                    pos0.append(20.0 * math.sin(ph))
+                    pos0.append(22.0 * math.sin(ph))
                 # 時刻 0 にゴンドラのいない所に輪.
                 lat = max((-12.0, -4.0, 4.0, 12.0), key=lambda L_: min(abs(L_ - p_) for p_ in pos0))
                 self._safe_ring(z, lat)
 
         for sec, every in self._feature("rockfall"):
             for j, z in enumerate(self._spots("rockfall", sec, every, rng, every / 2)):
-                lanes = [-10.0, 0.0, 10.0]
+                lanes = [-16.0, -8.0, 0.0, 8.0, 16.0]
                 free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free:
                         continue
                     q = self.point(z + (rng.random() - 0.5) * 12.0, lat, 0.0)
                     gy = self.ground(float(q[0]), float(q[2]))
-                    top = self.ref(z) + self.base + 32.0
-                    bottom = gy - 4.0
-                    move = dict(d=[0.0, -1.0, 0.0], amp=(top - bottom) / 2, period=round(2.6 + rng.random() * 0.8, 2),
+                    lane_y = self.ref(z) + self.base
+                    top = lane_y + 16.0
+                    bottom = max(gy - 2.0, lane_y - 12.0)
+                    move = dict(d=[0.0, -1.0, 0.0], amp=(top - bottom) / 2, period=round(1.9 + rng.random() * 0.6, 2),
                                 phase=round(rng.random() * 6.28, 2), kind="saw")
                     self._ob(p=[q[0], (top + bottom) / 2, q[2]], r=2.4, top=0.0, shape="sphere", move=move,
                              model="fallrock", bottom=gy)
@@ -755,15 +776,19 @@ class Layout:
 
         for sec, every in self._feature("lightning"):
             for j, z in enumerate(self._spots("lightning", sec, every, rng, every / 2)):
-                lanes = [-14.0, -5.0, 5.0, 14.0]
+                lanes = [-18.0, -9.0, 0.0, 9.0, 18.0]
                 free = int(rng.integers(0, len(lanes)))
                 period = round(2.8 + rng.random() * 0.6, 2)
+                rt = self.right(z)
                 for k, lat in enumerate(lanes):
                     if k == free:
                         continue
                     q = self.point(z + (k - 1.5) * 6.0, lat, 0.0)
                     y = self.ref(z) + self.base
-                    self._ob(p=[q[0], y, q[2]], r=2.4, top=y + 26.0, bottom=y - 26.0,
+                    # 稲妻の柱は, 左右に動く(止まっていると, 当たらないので).
+                    lmove = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=5.0, period=round(3.0 + rng.random() * 1.0, 2),
+                                 phase=round(rng.random() * 6.28, 2))
+                    self._ob(p=[q[0], y, q[2]], r=2.4, top=y + 26.0, bottom=y - 26.0, move=lmove,
                              pulse=dict(period=period, on=round(0.25 + 0.1 * hard, 3), phase=round((k * 0.27 + rng.random() * 0.1) % 1.0, 3)),
                              model="lightning")
                 self._safe_ring(z, lanes[free])
@@ -806,13 +831,19 @@ class Layout:
                 z = float(z)
                 if not self.away_from_checkpoints(z):
                     continue
-                q = self.point(z, 0.0, 0.0)
-                q[1] = max(self.ground(float(q[0]), float(q[2])), self.ref(z)) + 3.0
-                d = self.right(z)
-                move = dict(d=[round(float(v), 4) for v in d], amp=round(9.0 + rng.random() * 4.0, 2),
-                            period=round(3.6 + rng.random() * 1.4, 2), phase=round(rng.random() * 6.28, 2))
-                self.obstacles.append(dict(p=[round(float(v), 2) for v in q], r=3.0, top=0.0, shape="sphere",
-                                           move=move, model="snowball"))
+                # 上から何度も落ちてくる雪玉(岩). 飛ぶ高さを通って落ちる. まん中の列にも落ちる.
+                # (前は地面の近くを転がっていて, じゅうたんの高さに来なかった.)
+                lanes = [-14.0, -7.0, 0.0, 7.0, 14.0]
+                pick = [0.0] + [lanes[i] for i in rng.permutation([0, 1, 3, 4])[:2]]
+                lane_y = self.ref(z) + self.base
+                for k, lat in enumerate(pick):
+                    q = self.point(z + (k - 1) * 9.0, lat, 0.0)
+                    gy = self.ground(float(q[0]), float(q[2]))
+                    top, bottom = lane_y + 16.0, max(gy - 2.0, lane_y - 12.0)
+                    move = dict(d=[0.0, -1.0, 0.0], amp=round((top - bottom) / 2, 2), period=round(1.9 + rng.random() * 0.6, 2),
+                                phase=round(rng.random() * 6.28, 2), kind="saw")
+                    self.obstacles.append(dict(p=[round(float(q[0]), 2), round((top + bottom) / 2, 2), round(float(q[2]), 2)],
+                                               r=3.0, top=0.0, shape="sphere", move=move, model="snowball"))
 
     def _birds(self):
         """鳥: 道を横切って行ったり来たりする. ボスのときは大きな群れ.
@@ -996,7 +1027,9 @@ class Layout:
             a, b = self.bounds[sec]
             z0 = a + (b - a) * f0
             z1 = a + (b - a) * f1
-            self.winds.append(dict(z0=round(z0, 1), z1=round(z1, 1), v=[vx, 0.0, 0.0]))
+            if self.f.get("mix"):
+                vx *= 1.5               # 強風(よけながら流されるのが, ちょうどいい むずかしさになる)
+            self.winds.append(dict(z0=round(z0, 1), z1=round(z1, 1), v=[round(vx, 2), 0.0, 0.0]))
 
     def _sections(self):
         names = self.c.sections or [(f"区間 {i + 1}", None) for i in range(SECTION_COUNT)]

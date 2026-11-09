@@ -148,6 +148,9 @@ struct CourseData: Codable, Equatable {
         var delay: Float
         var speed: Float
         var gap: Float
+        /// あるときは, じゅうたんのふつうの速さ × relative で迫る(speed は使わない).
+        /// 1 より少し大きいと, よけて ふらふらすると追いつかれ, 輪で加速すると引きはなせる.
+        var relative: Float?
     }
 
     struct Finish: Codable, Equatable {
@@ -318,6 +321,9 @@ struct CourseData: Codable, Equatable {
     var characters: [Character]?
     /// じゅうたんの速さの倍率(最初のワールドは少しゆっくり). 無いときは 1.
     var speed: Float?
+    /// 道の中心から左右に出られる幅(m). これより外へは, 見えない(近づくと光る)かべで出られない.
+    /// 無いときは, かべなし(テスト用の平らなコースなど).
+    var laneHalfWidth: Float?
     /// 地面すれすれを飛ぶと点が増えるコース.
     var lowBonus: Bool?
     /// 空気の粒の種類(花びら・雪・ほたる など). 無いときは地形の種類で決まる.
