@@ -175,9 +175,7 @@ extension CourseScene {
 
     static func balloon(_ o: CourseData.Obstacle) -> Entity {
         let e = ModelEntity(mesh: .generateSphere(radius: o.r), materials: [pbr(UIColor(red: 0.90, green: 0.22, blue: 0.18, alpha: 1), roughness: 0.5)])
-        e.scale = SIMD3(1, 1.12, 1)
-        let band = ModelEntity(mesh: .generateCylinder(height: o.r * 0.5, radius: o.r * 1.01), materials: [pbr(UIColor(white: 0.97, alpha: 1), roughness: 0.5)])
-        e.addChild(band)
+        e.scale = SIMD3(1, 1.12, 1)   // 1 色(しま模様はなし)
         return e
     }
 

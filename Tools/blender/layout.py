@@ -703,9 +703,8 @@ class Layout:
 
         for sec, every in self._feature("mines"):
             for j, z in enumerate(self._spots("mines", sec, every, rng, every / 2)):
-                edge = self.terrain_half() - 3.0          # 列は道のはしのかべの近くまで(はしからは よけられない)
-                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
-                free = int(rng.integers(1, len(lanes) - 1))
+                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
+                free = int(rng.integers(0, len(lanes)))
                 for k, lat in enumerate(lanes):
                     if k == free or (hard < 0.5 and k == (free + 3) % len(lanes)):
                         continue
@@ -720,9 +719,8 @@ class Layout:
         for sec, every in self._feature("balloons"):
             for j, z in enumerate(self._spots("balloons", sec, every, rng, every / 2)):
                 rt = self.right(z)
-                edge = self.terrain_half() - 3.0
-                lanes = list(np.linspace(-edge, edge, 6 if edge < 30 else 8))
-                free = int(rng.integers(1, len(lanes) - 1))
+                lanes = [-20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
+                free = int(rng.integers(0, len(lanes)))
                 move = dict(d=[float(rt[0]), 0.0, float(rt[2])], amp=2.5, period=round(6.0 + rng.random() * 2.0, 2),
                             phase=round(rng.random() * 6.28, 2))
                 for k, lat in enumerate(lanes):
@@ -796,9 +794,9 @@ class Layout:
                     q = self.point(z + (rng.random() - 0.5) * 12.0, lat, 0.0)
                     gy = self.ground(float(q[0]), float(q[2]))
                     lane_y = self.ref(z) + self.base
-                    top = lane_y + 16.0
+                    top = lane_y + 34.0              # 高い所から落ちはじめる
                     bottom = max(gy - 2.0, lane_y - 12.0)
-                    move = dict(d=[0.0, -1.0, 0.0], amp=(top - bottom) / 2, period=round(1.9 + rng.random() * 0.6, 2),
+                    move = dict(d=[0.0, -1.0, 0.0], amp=(top - bottom) / 2, period=round(3.0 + rng.random() * 0.8, 2),
                                 phase=round(rng.random() * 6.28, 2), kind="saw")
                     self._ob(p=[q[0], (top + bottom) / 2, q[2]], r=2.4, top=0.0, shape="sphere", move=move,
                              model="fallrock", bottom=gy)
@@ -869,8 +867,9 @@ class Layout:
                 for k, lat in enumerate(pick):
                     q = self.point(z + (k - 1) * 9.0, lat, 0.0)
                     gy = self.ground(float(q[0]), float(q[2]))
-                    top, bottom = lane_y + 16.0, max(gy - 2.0, lane_y - 12.0)
-                    move = dict(d=[0.0, -1.0, 0.0], amp=round((top - bottom) / 2, 2), period=round(1.9 + rng.random() * 0.6, 2),
+                    # 高い所(飛ぶ高さの 34 m 上)から落ちはじめる(低い所で急に出てくると見えにくい).
+                    top, bottom = lane_y + 34.0, max(gy - 2.0, lane_y - 12.0)
+                    move = dict(d=[0.0, -1.0, 0.0], amp=round((top - bottom) / 2, 2), period=round(3.0 + rng.random() * 0.8, 2),
                                 phase=round(rng.random() * 6.28, 2), kind="saw")
                     self.obstacles.append(dict(p=[round(float(q[0]), 2), round((top + bottom) / 2, 2), round(float(q[2]), 2)],
                                                r=3.0, top=0.0, shape="sphere", move=move, model="snowball"))
