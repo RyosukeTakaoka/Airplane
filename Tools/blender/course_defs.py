@@ -131,11 +131,12 @@ COURSES: list[CourseDef] = [
         sections=[("ツェルマットの谷", "谷にそって 曲がろう. 前にマッターホルン!"), ("氷河の横風", "風に流される! 風上へ向けて"),
                   ("けわしい谷底", "急なカーブと横風")],
         features=dict(mix=dict(types=["walls", "balls", "gondolas", "slide_walls"], every=100.0, hard=0.85), landmark="matterhorn",
-                      winds=[(0, 0.4, 0.95, -2.8), (1, 0.02, 0.98, 3.4)], snowballs=[(2, 95.0)], low_lane=(2,),
+                      winds=[(0, 0.4, 0.95, -2.8), (1, 0.02, 0.98, 3.4)], snowballs=[(2, 80.0)], low_lane=(2,),
                       birds=[(1, 300.0, 4)], gems=14, gem_kind="gem",
-                      boss=dict(section=2, kind="avalanche", title="ボス: 雪崩からの脱出",
-                                hint="後ろから雪崩が来る! 止まらずに飛びつづけて, 転がる雪玉をよけよう",
-                                chaser=dict(delay=0.5, speed=0.0, gap=25.0, relative=0.97))),
+                      # 雪崩のボス: 後ろから迫るのは見えないので, 前の山から雪玉が次々に落ちてくる形にした
+                      # (グランドキャニオンの落石と同じ. まん中にも落ちる).
+                      boss=dict(section=2, kind="avalanche", title="ボス: 雪崩",
+                                hint="山から雪玉が次々に落ちてくる! 落ちる所を見て よけよう")),
     ),
     CourseDef(
         id="sunset",

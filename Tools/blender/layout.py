@@ -164,6 +164,7 @@ class Layout:
         self._birds()
         self._fix_rings()
         self._gems()
+        self._gems_to_flying_height()
         self._winds()
         self._sections()
         return self
@@ -1021,6 +1022,39 @@ class Layout:
                 if any(self._inside(o, q, 2.5) for o in self.obstacles):
                     continue                    # 建物の中になるなら, 置かない
             self.add_gem(q)
+
+    def lane_y(self, z: float) -> float:
+        """じゅうたんが「高さ自動」で飛ぶ高さ(アプリの CourseWorld.laneHeight と同じ: スタート・輪・ゲートを
+        なめらかにつないだ線). 地面が高い所では, 地面の 3.5 m 上(アプリの autoPitch と同じ)."""
+        pts = [(0.0, self.start_placement()["p"][1])]
+        pts += [(r["p"][2], r["p"][1]) for r in self.rings if r.get("branch") is None]
+        pts += [(g["p"][2], g["p"][1]) for g in self.gates()]
+        pts.sort(key=lambda t: -t[0])
+        if z >= pts[0][0]:
+            return pts[0][1]
+        for (za, ya), (zb, yb) in zip(pts, pts[1:]):
+            if za >= z >= zb:
+                t = (za - z) / max(za - zb, 0.01)
+                t = t * t * (3 - 2 * t)
+                return ya + (yb - ya) * t
+        return pts[-1][1]
+
+    def _gems_to_flying_height(self):
+        """宝石(灯り)を, じゅうたんが実際に飛ぶ高さに置き直す(高さは自動なので, ずれていると取れない).
+        横も, 道のはしのかべより内がわに."""
+        half = self.lane_half_width() - 3.0
+        keep = []
+        for c in self.collectibles:
+            x, y, z = c["p"]
+            px = self.px(z)
+            x = px + max(-half, min(half, x - px))
+            y = max(self.lane_y(z), self.ground(x, z) + 3.5)
+            q = np.array([x, y, z])
+            if any(self._inside(o, q, 2.0) for o in self.obstacles if "move" not in o):
+                continue                    # 止まっている障害物の中になるなら置かない
+            c["p"] = [round(float(x), 2), round(float(y), 2), round(float(z), 2)]
+            keep.append(c)
+        self.collectibles = keep
 
     def _winds(self):
         for sec, f0, f1, vx in self.f.get("winds", []):
