@@ -196,6 +196,9 @@ struct VideoStageSession {
         phase = .playing
     }
 
+    /// 上下を自動にするか(ほかのワールドと同じく, 左右だけの操作で遊べるように).
+    static let autoVertical = true
+
     mutating func advance(by dt: Float, input: FlightInput) -> [Event] {
         guard phase == .playing else { return [] }
         let dt = min(dt, 0.1)
@@ -205,8 +208,14 @@ struct VideoStageSession {
 
         // じゅうたん: 指の量で速さが決まり, なめらかについてくる. 端では止まる.
         let playable = currentSection.playable
-        let target = playable ? SIMD2(clamp(input.turn, -1, 1), clamp(input.pitch, -1, 1)) * Self.maxSpeed
+        var target = playable ? SIMD2(clamp(input.turn, -1, 1), clamp(input.pitch, -1, 1)) * Self.maxSpeed
             : SIMD2<Float>(-position.x, -position.y) * 1.5   // 見るだけの区間は真ん中へ戻る
+        if playable, Self.autoVertical {
+            // 上下は自動: 次に来る輪の高さへ, なめらかに合わせる(遊ぶ人は左右だけ動かす. ほかのワールドと同じ).
+            let next = data.targets.first { $0.t > time && $0.t < time + 2.5 }
+            let wantY = next?.y ?? 0
+            target.y = clamp((wantY - position.y) * 3.0, -Self.maxSpeed.y, Self.maxSpeed.y)
+        }
         velocity += (target - velocity) * approach(6, dt)
         position += velocity * dt
         let hw = VideoStageData.fieldHalfWidth, hh = VideoStageData.fieldHalfHeight

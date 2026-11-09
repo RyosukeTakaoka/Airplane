@@ -39,7 +39,8 @@ final class CourseDataTests: XCTestCase {
             let world = try loadWorld(id)
             let d = world.data
             XCTAssertEqual(d.id, id)
-            XCTAssertGreaterThan(d.rings.count, 15, id)
+            // 輪はおまけ(コインのようなもの). 短いワールド(関学)は少なめ.
+            XCTAssertGreaterThan(d.rings.count, d.length < 2500 ? 10 : 15, id)
             // 地形の区画(256 m ごと)が, ワールドの長さぶんある(関学は短い).
             XCTAssertGreaterThanOrEqual(Float(d.chunks.count) * 256, d.length, id)
             XCTAssertEqual(d.sectionList.count, 3, id)

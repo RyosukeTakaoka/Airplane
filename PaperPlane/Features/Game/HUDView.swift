@@ -212,22 +212,36 @@ struct RingsNeeded: View {
     }
 }
 
-/// 横風の矢印(風の向きと強さ).
+/// 強風の知らせ(風の向きと強さ). 強いほど大きく, 点めつして目立つ.
 struct WindArrow: View {
     let strength: Float
+    @State private var blink = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "wind").font(.system(size: 20, weight: .bold))
-            Image(systemName: strength >= 0 ? "arrow.right" : "arrow.left")
-                .font(.system(size: 22 + CGFloat(abs(strength)) * 10, weight: .black))
-            Text("横風").font(Theme.font(16))
+        let big = CGFloat(abs(strength))
+        HStack(spacing: 10) {
+            if strength < 0 { arrows("arrow.left") }
+            Image(systemName: "wind").font(.system(size: 26, weight: .black))
+            Text("強風").font(Theme.font(26 + big * 8))
+            if strength >= 0 { arrows("arrow.right") }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(Theme.sky.opacity(0.9)))
-        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(Color(red: 0.95, green: 0.45, blue: 0.1).opacity(blink ? 0.95 : 0.75)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 3))
+        .scaleEffect(blink ? 1.06 : 1.0)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) { blink = true }
+        }
+    }
+
+    private func arrows(_ name: String) -> some View {
+        HStack(spacing: -10) {
+            ForEach(0..<3, id: \.self) { _ in
+                Image(systemName: name).font(.system(size: 26, weight: .black))
+            }
+        }
     }
 }
 

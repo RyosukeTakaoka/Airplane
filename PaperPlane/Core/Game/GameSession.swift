@@ -68,6 +68,8 @@ struct GameSession {
         /// ワールドクリア(最後のワープの輪を通った).
         case cleared
         case offCourseWarning(Bool)
+        /// 道のはしの(見えない)かべに当たった. 失敗ではなく, 押しもどされるだけ.
+        case hitSideWall
         case crosswind(Bool)
         case lowFlying(Bool)
         /// ボスの区間に入った / 突破した.
@@ -135,6 +137,8 @@ struct GameSession {
     static let launchDuration: Float = 0.55
     /// 集めるものに触れたとみなす距離(m).
     static let collectRadius: Float = 2.6
+    /// 道のはしのかべに, いまふれているか(音を 1 回だけ鳴らすため).
+    private var touchingSideWall = false
     /// 「すれすれ」とみなす地面からの高さ(m).
     static let lowFlyHeight: Float = 3.5
 
@@ -215,7 +219,17 @@ struct GameSession {
     /// 雪崩(追いかけてくるもの)の先頭の z. まだ動いていないときや, 無い区間は nil.
     var chaserZ: Float? {
         guard let c = currentSection.boss?.chaser, sectionTime > c.delay else { return nil }
-        return currentSection.zStart + c.gap - c.speed * (sectionTime - c.delay)
+        return currentSection.zStart + c.gap - chaserSpeed(c) * (sectionTime - c.delay)
+    }
+
+    /// じゅうたんの, ふつうに飛んでいるときの速さ(m/s).
+    var nominalSpeed: Float {
+        tuning.autoAltitude ? spec.maxSpeed * tuning.speedScale * 0.93 : spec.cruiseSpeed
+    }
+
+    private func chaserSpeed(_ c: CourseData.Chaser) -> Float {
+        if let r = c.relative { return nominalSpeed * r }
+        return c.speed
     }
 
     /// いまの区間の「かならずくぐるゲート」のうち, まだくぐっていない数(そういうゲートが無い区間は nil).
@@ -340,6 +354,22 @@ struct GameSession {
             effectiveInput.pitch = autoPitch()
         }
         model.step(&state, input: effectiveInput, wind: world, time: time, dt: dt)
+        var launching = false
+        if case .launching = phase { launching = true }
+        if let half = world.data.laneHalfWidth, phase == .flying || launching {
+            // 道のはしのかべ: これより外へは出られない. 外向きの速さを消して, 少し内がわへ押しもどす.
+            let mid = world.pathPoint(z: state.position.z).x
+            let off = state.position.x - mid
+            if abs(off) > half {
+                let side: Float = off > 0 ? 1 : -1
+                state.position.x = mid + side * half
+                if state.velocity.x * side > 0 { state.velocity.x = -state.velocity.x * 0.25 }
+                if !touchingSideWall { events.append(.hitSideWall) }
+                touchingSideWall = true
+            } else if abs(off) < half - 1 {
+                touchingSideWall = false
+            }
+        }
         if tuning.autoAltitude, phase == .flying, !state.isStalled {
             // 速く飛んで曲がると, 揚力が大きすぎて機首を下げても浮き上がる. 高さが自動のときは,
             // 上下の速さを直接ねらいへ近づける(遊ぶ人は高さを動かせないので, 道すじの高さを必ず守る).
@@ -374,7 +404,10 @@ struct GameSession {
                 guard abs(c.z - state.position.z) < 6 else { continue }
                 let ab = state.position - before
                 let t = clamp((c - before).dot(ab) / max(ab.lengthSquared, 1e-6), 0, 1)
-                if (c - (before + ab * t)).lengthSquared < Self.collectRadius * Self.collectRadius {
+                var d = c - (before + ab * t)
+                // 高さが自動のときは, 高さは自分で合わせられないので, 上か下を 6 m 以内で通れば取れる.
+                if tuning.autoAltitude, abs(d.y) < 6 { d.y = 0 }
+                if d.lengthSquared < Self.collectRadius * Self.collectRadius {
                     collected.insert(i)
                     collectedThisSection.insert(i)
                     score.gems += 1

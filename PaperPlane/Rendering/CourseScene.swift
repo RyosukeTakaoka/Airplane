@@ -55,6 +55,8 @@ final class CourseScene {
     private var waterfallEntities: [Entity] = []
     private var vortexEntities: [Entity] = []
     private var avalanche: Entity?
+    /// 道のはしの魔法のかべ(左・右). 近づいたときだけ光って見える.
+    private var sideWalls: [ModelEntity] = []
     private var rainbowTexture: TextureResource?
     private var chunks: [(entity: Entity, zMax: Float, zMin: Float)] = []
     private var waterEntities: [ModelEntity] = []
@@ -176,6 +178,7 @@ final class CourseScene {
         scene.addWinds(assets: assets)
         scene.addHazards(assets: assets)
         scene.addCharacters(assets: assets)
+        scene.addSideWalls()
         try scene.addClouds(assets: assets, quality: quality)
         try scene.addSky(assets: assets)
         progress(1.0)
@@ -339,7 +342,8 @@ final class CourseScene {
             case "snowball":
                 let e = ModelEntity(mesh: .generateSphere(radius: o.r), materials: [snow])
                 root.addChild(e)
-                movers.append(MoverVisual(entity: e, wings: [], data: o, kind: .roller))
+                // 上から何度も落ちてくる雪玉(落石)は, 落ちながら回る. 横に転がるものは転がる.
+                movers.append(MoverVisual(entity: e, wings: [], data: o, kind: o.move?.kind == "saw" ? .tumble : .roller))
             case "wall", "crusher", "ironball":
                 let e = o.model == "wall" ? Self.magicWall(o) : o.model == "crusher" ? Self.crusher(o) : Self.ironBall(o)
                 e.position = o.position(at: 0)
@@ -597,6 +601,45 @@ final class CourseScene {
         return ball
     }
 
+    /// 道のはしの魔法のかべ(`CourseData.laneHalfWidth`). ふだんは見えず, じゅうたんが近づくと光る.
+    func addSideWalls() {
+        guard world.data.laneHalfWidth != nil else { return }
+        var m = UnlitMaterial()
+        m.color = .init(tint: UIColor(red: 0.62, green: 0.38, blue: 1.0, alpha: 1))
+        m.blending = .transparent(opacity: .init(floatLiteral: 0.55))
+        m.faceCulling = .none
+        let mesh = MeshResource.generateBox(size: SIMD3(0.3, 46, 140))
+        for _ in 0..<2 {
+            let e = ModelEntity(mesh: mesh, materials: [m])
+            e.components.set(OpacityComponent(opacity: 0))
+            e.isEnabled = false
+            root.addChild(e)
+            sideWalls.append(e)
+        }
+    }
+
+    /// 道のはしのかべを, じゅうたんのそばに置き, 近いほど濃く光らせる.
+    private func updateSideWalls(plane: Vec3) {
+        guard let half = world.data.laneHalfWidth, sideWalls.count == 2 else { return }
+        let z = plane.z - 25
+        let mid = world.pathPoint(z: z).x
+        let ahead = world.pathPoint(z: z - 5).x
+        let yaw = atan2(-(ahead - mid), 5)               // 道の向きにそろえる
+        let off = plane.x - world.pathPoint(z: plane.z).x
+        for (k, side) in [Float(-1), 1].enumerated() {
+            let near = smoothstep(half - 9, half - 0.5, off * side)
+            let e = sideWalls[k]
+            if near < 0.02 {
+                if e.isEnabled { e.isEnabled = false }
+                continue
+            }
+            if !e.isEnabled { e.isEnabled = true }
+            e.position = Vec3(mid + side * half, plane.y, z)
+            e.orientation = simd_quatf(angle: yaw, axis: SIMD3(0, 1, 0))
+            e.components.set(OpacityComponent(opacity: near * 0.85))
+        }
+    }
+
     /// 景色の中のキャラクター(`CourseData.characters`). モデルが無ければ何も出さない.
     func addCharacters(assets: AssetLibrary) {
         for c in world.data.characters ?? [] {
@@ -756,6 +799,8 @@ final class CourseScene {
                 m.entity.orientation = simd_quatf(angle: mv.swingAngle(at: courseTime), axis: axis)
                 continue
             case .pulse:
+                // 稲妻の柱は左右に動く(ルールと同じ時刻・同じ式で).
+                m.entity.position = m.data.position(at: courseTime)
                 if let pulse = m.data.pulse { Self.updateLightning(m.entity, pulse: pulse, time: courseTime, wallTime: time) }
                 continue
             case .tumble:
@@ -812,11 +857,13 @@ final class CourseScene {
             if e.isEnabled != near { e.isEnabled = near }
             if near { e.orientation = simd_quatf(angle: time * 2.6, axis: SIMD3(0, 1, 0)) }
         }
+        updateSideWalls(plane: plane)
         if let a = avalanche {
             if let z = chaserZ {
                 if !a.isEnabled { a.isEnabled = true }
+                // 雪崩はじゅうたんと同じ高さで迫る(地面だけを転がっているように見えないように).
                 let p = world.pathPoint(z: z)
-                a.position = Vec3(p.x, p.waterY + 22, z + 8)
+                a.position = Vec3(p.x, plane.y - 4, z + 8)
             } else if a.isEnabled {
                 a.isEnabled = false
             }

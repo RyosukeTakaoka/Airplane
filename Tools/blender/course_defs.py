@@ -131,11 +131,12 @@ COURSES: list[CourseDef] = [
         sections=[("ツェルマットの谷", "谷にそって 曲がろう. 前にマッターホルン!"), ("氷河の横風", "風に流される! 風上へ向けて"),
                   ("けわしい谷底", "急なカーブと横風")],
         features=dict(mix=dict(types=["walls", "balls", "gondolas", "slide_walls"], every=100.0, hard=0.85), landmark="matterhorn",
-                      winds=[(0, 0.4, 0.95, -2.8), (1, 0.02, 0.98, 3.4)], snowballs=[(2, 95.0)], low_lane=(2,),
+                      winds=[(0, 0.4, 0.95, -2.8), (1, 0.02, 0.98, 3.4)], snowballs=[(2, 80.0)], low_lane=(2,),
                       birds=[(1, 300.0, 4)], gems=14, gem_kind="gem",
-                      boss=dict(section=2, kind="avalanche", title="ボス: 雪崩からの脱出",
-                                hint="後ろから雪崩が来る! 止まらずに飛びつづけて, 転がる雪玉をよけよう",
-                                chaser=dict(delay=3.0, speed=21.0, gap=70.0))),
+                      # 雪崩のボス: 後ろから迫るのは見えないので, 前の山から雪玉が次々に落ちてくる形にした
+                      # (グランドキャニオンの落石と同じ. まん中にも落ちる).
+                      boss=dict(section=2, kind="avalanche", title="ボス: 雪崩",
+                                hint="山から雪玉が次々に落ちてくる! 落ちる所を見て よけよう")),
     ),
     CourseDef(
         id="sunset",
@@ -256,7 +257,7 @@ COURSES += [
         ),
         props=[("TreeAcacia", 1.0), ("GrassTuft", 1.0), ("RockSavanna", 0.5), ("Bush", 0.4)],
         backdrop=dict(color_low=(0.62, 0.66, 0.74), color_high=(0.48, 0.52, 0.64), height=(40, 110), snow=False),
-        sections=[("アカシアの川", "六角形のゲートを 続けてくぐろう"), ("ふたまたの川", "道が 2 つに! 好きな方へ"),
+        sections=[("アカシアの川", "六角形のゲートを 続けてくぐろう"), ("分かれ道の川", "道が 2 つに! 好きな方へ"),
                   ("ゲートの列", "続けてくぐると れんぞくの点")],
         features=dict(mix=dict(types=["walls", "crushers", "balls", "slide_walls"], every=85.0, hard=0.75), shape="hex", branches=(1,), moving_all=(2,), vortex=[(1, 320.0, 7.0), (2, 200.0, 9.0)],
                       birds=[(1, 300.0, 3)], gems=14, gem_kind="gem",
