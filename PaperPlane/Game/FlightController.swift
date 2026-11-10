@@ -49,13 +49,14 @@ final class FlightController {
         var offCourse = false
         var score = 0
         var inUpdraft = false
+        /// 滝の水しぶき(0〜1). 画面を白くかくす. 滝をぬけても少しのあいだ残る.
+        var splash: Float = 0
         var section = 0
         var sectionCount = 3
         var sectionTitle = ""
         var sectionProgress: Float = 0
         /// 横風の向き(画面の右が +). 風が無ければ nil.
         var wind: Float?
-        var lowFlying = false
         /// 雪崩までの距離(m). 追いかけられていないときは nil.
         var chaser: Float?
         /// ボスの区間の名前(ボスのときだけ).
@@ -404,13 +405,13 @@ final class FlightController {
         hud.stalled = s.state.isStalled
         hud.score = s.score.total
         hud.inUpdraft = s.state.verticalWind > 2.5
+        hud.splash = max(s.waterfallSplash, hud.splash - 0.06)
         hud.section = s.section
         hud.sectionTitle = s.currentSection.title
         hud.sectionProgress = s.sectionProgress
         hud.chaser = s.isOver ? nil : s.chaserDistance
         hud.boss = s.currentSection.boss?.title
         hud.ringsNeeded = s.isOver ? nil : s.requiredGatesLeft
-        hud.lowFlying = world?.data.lowBonus == true && s.altitude < GameSession.lowFlyHeight && s.phase == .flying
         if let w = world?.crosswindDirection(at: s.state.position) {
             // 画面の右(機体の右)へ向かう風を +.
             let right = s.state.basis.right.horizontal.normalized()
@@ -498,15 +499,11 @@ final class FlightController {
                 hud.offCourse = far
                 if far { show("コースにもどろう", .warning) }
             case .crosswind(let on):
-                if on {
-                    show("強風に注意!", .warning)
-                    sound.play(.skid, gain: 0.5)
-                }
+                // 強風の知らせは, 画面の下の「強風」の表示だけにする(上の文字と重ならないように).
+                if on { sound.play(.skid, gain: 0.5) }
             case .hitSideWall:
                 // 道のはしの魔法のかべ(失敗ではない. 押しもどされるだけ).
                 sound.play(.skid, gain: 0.6)
-            case .lowFlying(let on):
-                if on { show("すれすれ!", .gold) }
             case .bossStarted(let boss):
                 sound.play(.boss)
                 show(boss.title, .boss)

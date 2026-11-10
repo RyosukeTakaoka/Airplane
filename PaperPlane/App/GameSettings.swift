@@ -28,16 +28,16 @@ struct GameSettings: Codable, Equatable {
     var quality: Quality = .high
     /// 最初の 1 回だけ操作の説明を出す.
     var hasSeenTutorial = false
-    /// むずかしさ(失速の助け・地面の助け・ぶつかる大きさ).
-    var difficulty: Difficulty = .normal
+    /// むずかしさ. 本番用: 「むずかしい」に決めてある(えらばない).
+    var difficulty: Difficulty { .hard }
     /// 曲がる強さ.
     var turnFeel: TurnFeel = .normal
     /// 曲がる強さを, 最初に選んでもらったか.
     var hasChosenTurnFeel = false
     /// 上下も自分で操作する(オフ = 左右だけ. 高さはコースに合わせて自動).
     var verticalControl = false
-    /// 全部のステージを, はじめから選べるようにする(ためしに遊ぶとき用. あとで「せってい」で切れる).
-    var unlockAll = true
+    /// (開発用の「全部のステージを選べる」. 本番では使わない. 前の版の保存を読めるように残してある.)
+    var unlockAll = false
 
     var tuning: FlightTuning { FlightTuning(difficulty: difficulty, turn: turnFeel, autoAltitude: !verticalControl) }
 
@@ -55,7 +55,6 @@ struct GameSettings: Codable, Equatable {
         soundVolume = try c.decodeIfPresent(Double.self, forKey: .soundVolume) ?? d.soundVolume
         quality = try c.decodeIfPresent(Quality.self, forKey: .quality) ?? d.quality
         hasSeenTutorial = try c.decodeIfPresent(Bool.self, forKey: .hasSeenTutorial) ?? d.hasSeenTutorial
-        difficulty = try c.decodeIfPresent(Difficulty.self, forKey: .difficulty) ?? d.difficulty
         turnFeel = try c.decodeIfPresent(TurnFeel.self, forKey: .turnFeel) ?? d.turnFeel
         hasChosenTurnFeel = try c.decodeIfPresent(Bool.self, forKey: .hasChosenTurnFeel) ?? d.hasChosenTurnFeel
         unlockAll = try c.decodeIfPresent(Bool.self, forKey: .unlockAll) ?? d.unlockAll

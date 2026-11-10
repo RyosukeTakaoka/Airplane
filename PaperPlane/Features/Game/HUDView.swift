@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 飛んでいる間の数字:
 /// 左上 = 区間(何番目・名前・どこまで進んだか), 右上 = リングと宝石,
-/// 左下 = 速さと高さ, 右下 = タイムと点. 横風のときは上に風の矢印.
+/// 左下 = 速さと高さ, 右下 = タイムと点. 下のまん中 = 強風・ボスのゲートの知らせ.
 struct HUDView: View {
     let hud: FlightController.HUD
     let course: CourseInfo
@@ -21,19 +21,17 @@ struct HUDView: View {
                 }
                 .padding(.trailing, 88)
             }
-            if let w = hud.wind {
-                WindArrow(strength: w).padding(.top, 6)
-            }
-            if let d = hud.chaser {
-                ChaserWarning(distance: d).padding(.top, 6)
-            }
-            if let n = hud.ringsNeeded {
-                RingsNeeded(count: n).padding(.top, 6)
-            }
             Spacer()
             HStack(alignment: .bottom) {
-                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft,
-                           lowFlying: hud.lowFlying)
+                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft)
+                Spacer()
+                // 知らせ(強風・ボスのゲート)は, 画面の下のまん中にまとめる.
+                // 上は区間の名前や「チェックポイント!」などが出るので, 重ならないように.
+                VStack(spacing: 8) {
+                    if let n = hud.ringsNeeded { RingsNeeded(count: n) }
+                    if let d = hud.chaser { ChaserWarning(distance: d) }
+                    if let w = hud.wind { WindArrow(strength: w) }
+                }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
                     NumberPanel(label: "点", value: "\(hud.score)")
@@ -251,7 +249,6 @@ struct SpeedGauge: View {
     let altitude: Float
     let stalled: Bool
     let updraft: Bool
-    var lowFlying = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -268,9 +265,7 @@ struct SpeedGauge: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("高さ").font(Theme.font(12, .bold)).opacity(0.6)
                 Text(String(format: "%.0fm", max(altitude, 0))).font(Theme.font(24)).monospacedDigit()
-                if lowFlying {
-                    Label("すれすれ!", systemImage: "sparkles").font(Theme.font(12, .bold)).foregroundStyle(Theme.coral)
-                } else if updraft {
+                if updraft {
                     Label("上昇中", systemImage: "arrow.up").font(Theme.font(12, .bold)).foregroundStyle(Theme.leaf)
                 }
             }

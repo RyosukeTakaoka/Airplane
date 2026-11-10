@@ -32,7 +32,7 @@ struct HumanPilot {
 
 /// 1 回だけ飛ぶ(チェックポイントからのやり直し なし). ゴールできたか と, 失敗した場所.
 func flyOnce(_ world: CourseWorld, seed: UInt32, maxTime: Float = 600) -> (cleared: Bool, failZ: Float?, reason: String) {
-    var session = GameSession(spec: .carpet, world: world, tuning: FlightTuning(autoAltitude: true))
+    var session = GameSession(spec: .carpet, world: world, tuning: FlightTuning(difficulty: .hard, autoAltitude: true))
     _ = session.launch(power: 0.8)
     var pilot = HumanPilot(seed: seed)
     var t: Float = 0
@@ -101,7 +101,7 @@ final class StuckTests: XCTestCase {
         let ids = ProcessInfo.processInfo.environment["DIFFICULTY_WORLDS"]?.split(separator: ",").map(String.init) ?? allCourseIDs
         for id in ids {
             let world = try loadWorld(id)
-            var session = GameSession(spec: .carpet, world: world, tuning: FlightTuning(autoAltitude: true))
+            var session = GameSession(spec: .carpet, world: world, tuning: FlightTuning(difficulty: .hard, autoAltitude: true))
             _ = session.launch(power: 0.8)
             let pilot = Autopilot()
             var t: Float = 0, fails = 0

@@ -324,8 +324,8 @@ struct CourseData: Codable, Equatable {
     /// 道の中心から左右に出られる幅(m). これより外へは, 見えない(近づくと光る)かべで出られない.
     /// 無いときは, かべなし(テスト用の平らなコースなど).
     var laneHalfWidth: Float?
-    /// 地面すれすれを飛ぶと点が増えるコース.
-    var lowBonus: Bool?
+    /// 曲がり角の矢印の看板: [x, y, z, 向き(+1 = 右へ曲がる / -1 = 左)]. 見た目だけ(当たり判定なし).
+    var arrows: [[Float]]?
     /// 空気の粒の種類(花びら・雪・ほたる など). 無いときは地形の種類で決まる.
     var ambientFX: String?
 
