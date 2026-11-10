@@ -608,7 +608,7 @@ final class CourseScene {
     func addSideWalls() {
         guard world.data.laneHalfWidth != nil else { return }
         var m = UnlitMaterial()
-        m.color = .init(tint: UIColor(red: 0.62, green: 0.38, blue: 1.0, alpha: 1))
+        m.color = .init(tint: UIColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1))   // 水色: 当たると失敗する紫の「魔法のかべ」と見分ける(こちらは押しもどされるだけ)
         m.blending = .transparent(opacity: .init(floatLiteral: 0.55))
         m.faceCulling = .none
         let mesh = MeshResource.generateBox(size: SIMD3(0.3, 46, 140))

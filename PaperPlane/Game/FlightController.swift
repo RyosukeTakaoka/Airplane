@@ -48,6 +48,8 @@ final class FlightController {
         var stalled = false
         var offCourse = false
         var score = 0
+        /// 失敗した回数(1 回ごとに点が減る).
+        var misses = 0
         var inUpdraft = false
         /// 滝の水しぶき(0〜1). 画面を白くかくす. 滝をぬけても少しのあいだ残る.
         var splash: Float = 0
@@ -316,7 +318,8 @@ final class FlightController {
         }
         let k = Float(settings.sensitivity)
         raw.turn = clamp(raw.turn * k, -1, 1)
-        raw.pitch = clamp(raw.pitch * k * (settings.invertPitch ? -1 : 1), -1, 1)
+        // 上下は自動(左右だけの操作)なので, 上下の入力は使わない.
+        raw.pitch = 0
         return raw
     }
 
@@ -383,7 +386,8 @@ final class FlightController {
 
         if case .failed = phase {
             failedTimer += dt
-            if failedTimer > 1.1, !showsFailurePanel { showsFailurePanel = true }
+            // 落ちる様子を少しだけ見せてから出す(何度も挑戦するゲームなので, 待たせすぎない).
+            if failedTimer > 0.6, !showsFailurePanel { showsFailurePanel = true }
         }
         if phase == .warping {
             warpTimer += dt
@@ -403,7 +407,8 @@ final class FlightController {
         hud.speed01 = speed01
         hud.altitude = s.altitude
         hud.stalled = s.state.isStalled
-        hud.score = s.score.total
+        hud.score = s.displayScore
+        hud.misses = s.fails
         hud.inUpdraft = s.state.verticalWind > 2.5
         hud.splash = max(s.waterfallSplash, hud.splash - 0.06)
         hud.section = s.section
@@ -451,8 +456,8 @@ final class FlightController {
                 director?.collect(index)
                 sound.play(.gem, gain: 0.8)
             case .stallStarted:
-                sound.play(.stall, gain: 0.7)
-                show("失速! 機首を下げよう", .warning)
+                // 高さは自動で, 機首は動かせないので, 「失速」の知らせは出さない.
+                break
             case .stallEnded:
                 break
             case .enteredUpdraft:
@@ -538,7 +543,7 @@ extension GameSession.EndReason {
     /// 失敗のパネルに出す言葉.
     var message: String {
         switch self {
-        case .landed: return "降りてしまった…"
+        case .landed: return "地面に ついてしまった…"
         case .crashed: return "ぶつかった!"
         case .hitObstacle: return "障害物にぶつかった!"
         case .missedGate: return "ゲートを通らなかった…"
@@ -546,13 +551,14 @@ extension GameSession.EndReason {
         }
     }
 
+    /// ひとこと. 高さは自動なので, 左右の動きでできることだけを書く.
     var tip: String {
         switch self {
-        case .landed: return "輪をくぐると加速. 低く飛びすぎないように"
-        case .crashed: return "急に下へ向けすぎないように"
-        case .hitObstacle: return "障害物の反対がわの輪をねらおう"
-        case .missedGate: return "光るゲート(大きな輪)を くぐって進もう. 動くゲートは, 着くころの場所をねらおう"
-        case .caught: return "止まらずに, 低く速く飛びつづけよう"
+        case .landed: return "道のまん中を飛ぼう. 山や崖のはしに 寄りすぎないように"
+        case .crashed: return "崖や山の斜面に 寄りすぎないように"
+        case .hitObstacle: return "動く障害物は, 動きをよく見て すき間をねらおう"
+        case .missedGate: return "光る大きなゲートを くぐって進もう. 動くゲートは, 着くころの場所をねらおう"
+        case .caught: return "止まらずに 飛びつづけよう"
         }
     }
 }

@@ -20,9 +20,9 @@ struct TitleView: View {
 
             VStack(spacing: 26) {
                 VStack(spacing: 6) {
-                    Text("まほうのじゅうたん")
+                    Text("石油王の旅")
                         .font(Theme.font(58))
-                    Text("世界をめぐる空の旅")
+                    Text("魔法のじゅうたんで 世界をめぐる")
                         .font(Theme.font(32))
                         .foregroundStyle(Theme.coral)
                     Text("11 の空と, さいごはソアリンの世界へ")

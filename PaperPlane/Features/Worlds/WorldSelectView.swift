@@ -37,6 +37,7 @@ struct WorldSelectView: View {
                                               stars: model.progress.stars[course.id] ?? [],
                                               gems: model.progress.gems[course.id]?.count ?? 0,
                                               cleared: model.progress.cleared.contains(course.id),
+                                              best: model.progress.bestScore[course.id],
                                               selected: model.selectedCourseID == course.id)
                                         .onTapGesture {
                                             guard model.isUnlocked(course.id) else { return }
@@ -86,6 +87,11 @@ struct WorldSelectView: View {
                         .foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .paperPanel(padding: 12, corner: 16)
+                        if !c.isVideo {
+                            Text("★ = クリア・輪を 8 割・ノーミス(区間ごと). ミスは 1 回 -\(ScoreBreakdown.pointsPerMiss) 点")
+                                .font(Theme.font(11, .bold)).foregroundStyle(Theme.ink.opacity(0.75))
+                                .padding(.horizontal, 4)
+                        }
                     }
                     LabelTab(text: "じゅうたんの柄")
                     CarpetPicker()
@@ -127,6 +133,7 @@ struct WorldCard: View {
     let stars: [Int]
     let gems: Int
     let cleared: Bool
+    let best: Int?
     let selected: Bool
 
     var body: some View {
@@ -163,13 +170,18 @@ struct WorldCard: View {
             HStack {
                 Text(course.title).font(Theme.font(16)).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: 4)
-                Stars(count: course.difficulty)
+                // むずかしさ(★はクリアの記録に使うので, ここは炎の数).
+                DifficultyFlames(count: course.difficulty)
             }
             HStack(spacing: 10) {
                 Label("\(stars.reduce(0, +))/\(course.sectionTitles.count * 3)", systemImage: "star.fill")
                     .foregroundStyle(Theme.gold)
                 if course.gemCount > 0 {
                     Label("\(gems)/\(course.gemCount)", systemImage: "diamond.fill").foregroundStyle(Theme.sky)
+                }
+                if let best {
+                    Spacer(minLength: 2)
+                    Text("最高 \(best)").monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 }
             }
             .font(Theme.font(13))
@@ -251,5 +263,22 @@ struct TurnFeelSheet: View {
         .foregroundStyle(Theme.ink)
         .padding(30)
         .presentationDetents([.medium])
+    }
+}
+
+/// ワールドのむずかしさ(炎の数. 1〜3).
+struct DifficultyFlames: View {
+    let count: Int
+    var max: Int = 3
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(0..<max, id: \.self) { i in
+                Image(systemName: "flame.fill")
+                    .foregroundStyle(i < count ? Theme.coral : Theme.ink.opacity(0.2))
+            }
+        }
+        .font(.system(size: 12, weight: .bold))
+        .accessibilityLabel("むずかしさ \(count)")
     }
 }

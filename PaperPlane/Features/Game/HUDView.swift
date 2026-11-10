@@ -2,7 +2,8 @@ import SwiftUI
 
 /// 飛んでいる間の数字:
 /// 左上 = 区間(何番目・名前・どこまで進んだか), 右上 = リングと宝石,
-/// 左下 = 速さと高さ, 右下 = タイムと点. 下のまん中 = 強風・ボスのゲートの知らせ.
+/// 右下 = 点とミスの回数. 下のまん中 = 強風・ボスのゲートの知らせ.
+/// (速さ・高さ・タイムは, 自動で決まって遊ぶ人には変えられないので出さない. 画面のまん中から目をはなさずに済むように.)
 struct HUDView: View {
     let hud: FlightController.HUD
     let course: CourseInfo
@@ -23,7 +24,8 @@ struct HUDView: View {
             }
             Spacer()
             HStack(alignment: .bottom) {
-                SpeedGauge(speed01: hud.speed01, altitude: hud.altitude, stalled: hud.stalled, updraft: hud.inUpdraft)
+                // 右下のパネルと同じはばを左にあけて, 知らせが画面のまん中に来るようにする.
+                Color.clear.frame(width: 170, height: 1)
                 Spacer()
                 // 知らせ(強風・ボスのゲート)は, 画面の下のまん中にまとめる.
                 // 上は区間の名前や「チェックポイント!」などが出るので, 重ならないように.
@@ -35,7 +37,7 @@ struct HUDView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 8) {
                     NumberPanel(label: "点", value: "\(hud.score)")
-                    NumberPanel(label: "タイム", value: Self.time(hud.time))
+                    MissCounter(misses: hud.misses)
                 }
             }
         }
@@ -243,36 +245,24 @@ struct WindArrow: View {
     }
 }
 
-/// 速さ(弧のメーター)と地面からの高さ.
-struct SpeedGauge: View {
-    let speed01: Float
-    let altitude: Float
-    let stalled: Bool
-    let updraft: Bool
+/// 失敗した回数(1 回ごとに -300 点).
+struct MissCounter: View {
+    let misses: Int
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().trim(from: 0.15, to: 0.85).stroke(Theme.paperShade, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                Circle().trim(from: 0.15, to: 0.15 + 0.7 * CGFloat(speed01))
-                    .stroke(stalled ? Theme.coral : Theme.sky, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                Image(systemName: stalled ? "exclamationmark.triangle.fill" : "wind")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(stalled ? Theme.coral : Theme.ink)
+        HStack(spacing: 8) {
+            Image(systemName: misses == 0 ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(misses == 0 ? Theme.leaf : Theme.coral)
+            Text(misses == 0 ? "ノーミス" : "ミス \(misses)").font(Theme.font(20)).monospacedDigit()
+            if misses > 0 {
+                Text("-\(misses * ScoreBreakdown.pointsPerMiss)").font(Theme.font(14, .bold)).opacity(0.6)
             }
-            .rotationEffect(.degrees(90))
-            .frame(width: 64, height: 64)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("高さ").font(Theme.font(12, .bold)).opacity(0.6)
-                Text(String(format: "%.0fm", max(altitude, 0))).font(Theme.font(24)).monospacedDigit()
-                if updraft {
-                    Label("上昇中", systemImage: "arrow.up").font(Theme.font(12, .bold)).foregroundStyle(Theme.leaf)
-                }
-            }
-            .foregroundStyle(Theme.ink)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.paper.opacity(0.95)))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.ink, lineWidth: 2.5))
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(Theme.paper.opacity(0.95)))
+        .overlay(Capsule().stroke(Theme.ink, lineWidth: 2.5))
     }
 }

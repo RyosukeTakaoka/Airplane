@@ -26,23 +26,12 @@ struct SettingsView: View {
                             .pickerStyle(.segmented)
                         }
                         LabelTab(text: "そうさ")
-                        Toggle(isOn: $bindable.settings.verticalControl) {
-                            VStack(alignment: .leading) {
-                                Text("上下も操作する").font(Theme.font(17))
-                                Text("オフ: 左右だけ(高さはコースに合わせて自動). オン: 上下も. 高すぎる所へは上がれません")
-                                    .font(Theme.font(12, .bold)).opacity(0.6)
-                            }
-                        }
+                        Text("左右だけで操作します(高さはコースに合わせて自動)")
+                            .font(Theme.font(12, .bold)).opacity(0.6)
                         Picker("操作", selection: $bindable.settings.controlMode) {
                             ForEach(GameSettings.ControlMode.allCases) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        Toggle(isOn: $bindable.settings.invertPitch) {
-                            VStack(alignment: .leading) {
-                                Text("上下を反対にする").font(Theme.font(17))
-                                Text("下へなぞる(手前に傾ける)と上昇. 本物の飛行機と同じ").font(Theme.font(12, .bold)).opacity(0.6)
-                            }
-                        }
                         VStack(alignment: .leading) {
                             Text("感度").font(Theme.font(17))
                             Slider(value: $bindable.settings.sensitivity, in: 0.5...1.5)

@@ -28,6 +28,10 @@ final class AppModel {
         var gems: Int
         var gemTotal: Int
         var nextTitle: String
+        /// このワールドの点と失敗の回数. 自己ベストを更新したか.
+        var score: Int = 0
+        var misses: Int = 0
+        var isBest = false
     }
 
     var screen: Screen = .title
@@ -96,7 +100,8 @@ final class AppModel {
         game = nil
         video = nil
         selectedCourseID = id
-        submitStatus = .idle
+        // ワープで来たときは, 前のワールドのランキングの送信の結果を, ワープのカードに出したままにする.
+        if !arrivedByWarp { submitStatus = .idle }
         showEnding = false
         if course.isVideo {
             let v = VideoStageController(course: course, settings: settings, sound: sound, pattern: progress.pattern,
@@ -193,6 +198,7 @@ final class AppModel {
     /// ワールドをクリアした(ワープの輪を通った): 記録して, 次のステージへワープする.
     private func worldCleared(course: CourseInfo, session: GameSession) {
         let id = course.id
+        let previousBest = progress.bestScore[id] ?? 0
         updateProgress {
             $0.record(stage: id, gems: session.collected)
             $0.clear(stage: id, score: session.score.total)
@@ -204,10 +210,12 @@ final class AppModel {
         let stars = (progress.stars[id] ?? []).map { $0 }
         if let next = Campaign.next(after: id), let nextCourse = courses.first(where: { $0.id == next }) {
             warpCard = WarpCard(clearedTitle: course.title, stars: stars, gems: progress.gems[id]?.count ?? 0,
-                                gemTotal: course.gemCount, nextTitle: nextCourse.title)
+                                gemTotal: course.gemCount, nextTitle: nextCourse.title,
+                                score: session.score.total, misses: session.fails,
+                                isBest: session.score.total > previousBest)
             startStage(next, arrivedByWarp: true)
             Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 3_200_000_000)
+                try? await Task.sleep(nanoseconds: 4_500_000_000)
                 self?.warpCard = nil
             }
         } else {
