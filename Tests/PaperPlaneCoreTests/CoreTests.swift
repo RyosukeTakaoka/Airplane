@@ -397,6 +397,29 @@ final class ScoreTests: XCTestCase {
         XCTAssertEqual(s.total, 812 + 500 + 50 + 30)
         s.finished = true
         XCTAssertEqual(s.total, 812 + 500 + 50 + 30 + 500)
+        // 失敗 1 回で 300 点減る(0 点より下にはならない).
+        s.misses = 2
+        XCTAssertEqual(s.total, 812 + 500 + 50 + 30 + 500 - 600)
+        s.misses = 100
+        XCTAssertEqual(s.total, 0)
+    }
+
+    /// 連続ボーナスは 10 連続で頭打ち.
+    func testComboCap() {
+        var c = ComboCounter()
+        var points: [Int] = []
+        for _ in 0..<14 { points.append(c.hit()) }
+        XCTAssertEqual(points[9], 100)
+        XCTAssertEqual(points[13], 100)
+        XCTAssertEqual(c.best, 14)
+    }
+
+    /// 前の版で保存した点(misses が無い)も読める.
+    func testOldScoreDecodes() throws {
+        let json = #"{"distance":10,"rings":1,"perfectRings":0,"bestCombo":1,"comboPoints":0,"finished":false,"timeBonus":0,"flightTime":3,"gems":0}"#
+        let s = try JSONDecoder().decode(ScoreBreakdown.self, from: Data(json.utf8))
+        XCTAssertEqual(s.misses, 0)
+        XCTAssertEqual(s.total, 10 + 50)
     }
 }
 

@@ -273,7 +273,8 @@ final class VideoStageController {
         }
         let k = Float(settings.sensitivity)
         raw.turn = clamp(raw.turn * k, -1, 1)
-        raw.pitch = clamp(raw.pitch * k * (settings.invertPitch ? -1 : 1), -1, 1)
+        // 上下は自動(VideoStageSession.autoVertical)なので, 上下の入力は使わない.
+        raw.pitch = 0
         return raw
     }
 

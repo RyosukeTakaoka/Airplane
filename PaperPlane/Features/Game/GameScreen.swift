@@ -155,21 +155,18 @@ struct GameScreen: View {
     }
 }
 
-/// 指を置いた所と今の所を結ぶ, 操縦の目印.
+/// 指を置いた所からの, 左右のずれの目印. 操作は左右だけなので, 横の帯の上をつまみが動く.
 struct StickIndicator: View {
     let origin: CGPoint
     let point: CGPoint
 
     var body: some View {
-        let dx = point.x - origin.x, dy = point.y - origin.y
-        let len = min(sqrt(dx * dx + dy * dy), 130)
-        let angle = atan2(dy, dx)
-        let knob = CGPoint(x: origin.x + cos(angle) * len, y: origin.y + sin(angle) * len)
+        let dx = max(-130, min(130, point.x - origin.x))
         return ZStack {
-            Circle().stroke(.white.opacity(0.55), lineWidth: 3).frame(width: 260, height: 260).position(origin)
-            Circle().fill(.white.opacity(0.25)).frame(width: 30, height: 30).position(origin)
+            Capsule().stroke(.white.opacity(0.55), lineWidth: 3).frame(width: 290, height: 46).position(origin)
+            Circle().fill(.white.opacity(0.25)).frame(width: 14, height: 14).position(origin)
             Circle().fill(.white.opacity(0.8)).overlay(Circle().stroke(Theme.ink.opacity(0.5), lineWidth: 2))
-                .frame(width: 54, height: 54).position(knob)
+                .frame(width: 40, height: 40).position(x: origin.x + dx, y: origin.y)
         }
     }
 }
@@ -274,16 +271,24 @@ struct FailurePanel: View {
 
     var body: some View {
         ZStack {
+            // パネルの外のどこをタップしても, すぐチェックポイントから(何度も挑戦しやすいように).
             Color.black.opacity(0.25).ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { controller.retryFromCheckpoint() }
             VStack(spacing: 14) {
                 Text(reason.message).font(Theme.font(36)).foregroundStyle(Theme.coral)
                 Text(reason.tip).font(Theme.font(16, .bold)).opacity(0.75)
+                if controller.hud.misses > 0 {
+                    Text("ミス \(controller.hud.misses) 回目(-\(ScoreBreakdown.pointsPerMiss) 点)")
+                        .font(Theme.font(15, .bold)).foregroundStyle(Theme.coral.opacity(0.9))
+                }
                 Button { controller.retryFromCheckpoint() } label: {
                     Label("チェックポイントから", systemImage: "flag.fill")
                 }
                 .buttonStyle(PaperButtonStyle(color: Theme.leaf, size: 26))
                 Button("ひとやすみ") { controller.pause() }
                     .buttonStyle(PaperButtonStyle(color: Theme.sky, size: 18))
+                Text("画面のどこかをタップしても やり直せます").font(Theme.font(12, .bold)).opacity(0.6)
             }
             .foregroundStyle(Theme.ink)
             .paperPanel(padding: 30, corner: 26)

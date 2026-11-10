@@ -47,8 +47,10 @@ struct GameSession {
         var rings: Int
         var ringTotal: Int
         var gems: Int
-        /// ★の数(1〜3): クリア / リング 8 割 / タイム.
+        /// ★の数(1〜3): クリア / リング 8 割 / ノーミス(その区間で 1 回も失敗しなかった).
         var stars: Int
+        /// その区間で失敗した回数.
+        var misses: Int?
     }
 
     enum Event: Equatable {
@@ -94,6 +96,9 @@ struct GameSession {
         var collectedThisSection: [Int]
         var accumulator: Float = 0
         var sectionStartTime: Float = 0
+        /// 失敗した回数(ワールド全体 / 今の区間). 前の版の保存には無いので, 無くてもよい.
+        var fails: Int?
+        var failsThisSection: Int?
     }
 
     let spec: PlaneSpec
@@ -116,6 +121,10 @@ struct GameSession {
     /// 集めたもの(番号).
     private(set) var collected: Set<Int> = []
     private var collectedThisSection: Set<Int> = []
+    /// 失敗した回数(ワールド全体). やり直しても減らない. 1 回ごとに点が減る(`ScoreBreakdown.misses`).
+    private(set) var fails = 0
+    /// 今の区間で失敗した回数(★の「ノーミス」に使う).
+    private(set) var failsThisSection = 0
     private var sectionStartScore = ScoreBreakdown()
     /// 今の区間に入ったときのワールドの時間. やり直すときはこの時間に戻す
     /// (動くゲート・鳥・風が, 毎回同じ動きになるように).
@@ -172,6 +181,8 @@ struct GameSession {
         collectedThisSection = Set(snap.collectedThisSection)
         accumulator = snap.accumulator
         sectionStartTime = snap.sectionStartTime
+        fails = snap.fails ?? 0
+        failsThisSection = snap.failsThisSection ?? 0
     }
 
     var snapshot: Snapshot {
@@ -179,7 +190,8 @@ struct GameSession {
                  combo: combo, score: score, time: time, section: section, sectionTime: sectionTime,
                  sectionStartScore: sectionStartScore, sectionStartCombo: sectionStartCombo, results: results,
                  collected: collected.sorted(), collectedThisSection: collectedThisSection.sorted(),
-                 accumulator: accumulator, sectionStartTime: sectionStartTime)
+                 accumulator: accumulator, sectionStartTime: sectionStartTime,
+                 fails: fails, failsThisSection: failsThisSection)
     }
 
     static func sectionIndex(z: Float, in sections: [CourseData.Section]) -> Int {
@@ -211,6 +223,13 @@ struct GameSession {
     }
 
     var currentSection: CourseData.Section { sections[section] }
+
+    /// 画面に出す点: 今までの失敗のぶんも引いた点(区間をぬけたとき, `score` も同じになる).
+    var displayScore: Int {
+        var s = score
+        s.misses = fails
+        return s.total
+    }
 
     /// 雪崩(追いかけてくるもの)の先頭の z. まだ動いていないときや, 無い区間は nil.
     var chaserZ: Float? {
@@ -458,6 +477,7 @@ struct GameSession {
                 sectionStartScore = score
                 sectionStartCombo = combo
                 collectedThisSection = []
+                failsThisSection = 0
                 events.append(.checkpoint(section: section))
                 events += sectionStartEvents()
             case .outside:
@@ -476,6 +496,7 @@ struct GameSession {
             sectionStartScore = score
             sectionStartCombo = combo
             collectedThisSection = []
+            failsThisSection = 0
             events.append(.checkpoint(section: section))
         }
 
@@ -556,19 +577,23 @@ struct GameSession {
     private mutating func fail(_ reason: EndReason) -> [Event] {
         phase = .failed(reason)
         combo.miss()
+        fails += 1
+        failsThisSection += 1
         return [.failed(reason)]
     }
 
-    /// 今の区間をクリアしたことにして, 結果を作る(区間のタイムボーナスもここで足す).
+    /// 今の区間をクリアしたことにして, 結果を作る(失敗の回数も点に入れる).
+    /// ★: クリアで 1 つ, リング 8 割で 1 つ, ノーミス(この区間で 1 回も失敗しない)で 1 つ.
+    /// (前の「タイム」の★は, 速さが自動なので だれでも取れてしまい, 意味がなかった. タイムの点も同じ理由でやめた.)
     private mutating func finishSection() -> SectionResult {
-        let s = currentSection
         let got = ringsCollected(inSection: section)
         let total = ringTotal(inSection: section)
         let ringsOK = total == 0 || Float(got) >= Float(total) * 0.8
-        let timeOK = sectionTime <= s.targetTime
-        score.timeBonus += max(0, Int(((s.targetTime - sectionTime) * 12).rounded()))
+        let noMiss = failsThisSection == 0
+        score.misses = fails
         let result = SectionResult(index: section, time: sectionTime, rings: got, ringTotal: total,
-                                   gems: collectedThisSection.count, stars: 1 + (ringsOK ? 1 : 0) + (timeOK ? 1 : 0))
+                                   gems: collectedThisSection.count, stars: 1 + (ringsOK ? 1 : 0) + (noMiss ? 1 : 0),
+                                   misses: failsThisSection)
         results.removeAll { $0.index == section }
         results.append(result)
         return result
@@ -583,7 +608,7 @@ struct GameSession {
     enum Crossing { case none, inside, outside }
 
     /// ゲート(大きな輪)の面を越えたか. ゲートは大きく, 近くを通れば通ったことにする
-    /// (横は半径の 2.8 倍, 上下は 2.6 倍まで. 速いので, 上下は少しゆったり).
+    /// (横は半径の 7 倍か 45 m, 上下は 3.5 倍か 25 m の大きい方まで).
     static func cross(_ g: CourseData.Finish, from a: Vec3, to b: Vec3) -> Crossing {
         let c = vec(g.p), n = vec(g.f).normalized()
         let da = (a - c).dot(n), db = (b - c).dot(n)

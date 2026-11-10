@@ -19,7 +19,7 @@ struct GameSettings: Codable, Equatable {
     }
 
     var controlMode: ControlMode = .drag
-    /// 上下を反対にする(指を下へなぞると上昇. 飛行機の操縦かんと同じ).
+    /// (前の版の「上下を反対にする」. 今は上下が自動なので使わない. 前の版の保存を読めるように残してある.)
     var invertPitch = false
     /// 操作の感度(0.5〜1.5).
     var sensitivity: Double = 1.0
@@ -34,8 +34,9 @@ struct GameSettings: Codable, Equatable {
     var turnFeel: TurnFeel = .normal
     /// 曲がる強さを, 最初に選んでもらったか.
     var hasChosenTurnFeel = false
-    /// 上下も自分で操作する(オフ = 左右だけ. 高さはコースに合わせて自動).
-    var verticalControl = false
+    /// 上下も自分で操作するか. 本番用: いつも「左右だけ」(高さはコースに合わせて自動).
+    /// (前の版の「上下も操作する」は, ステージの調整をしていないので やめた. 保存にオンが残っていても使わない.)
+    var verticalControl: Bool { false }
     /// (開発用の「全部のステージを選べる」. 本番では使わない. 前の版の保存を読めるように残してある.)
     var unlockAll = false
 
@@ -58,7 +59,6 @@ struct GameSettings: Codable, Equatable {
         turnFeel = try c.decodeIfPresent(TurnFeel.self, forKey: .turnFeel) ?? d.turnFeel
         hasChosenTurnFeel = try c.decodeIfPresent(Bool.self, forKey: .hasChosenTurnFeel) ?? d.hasChosenTurnFeel
         unlockAll = try c.decodeIfPresent(Bool.self, forKey: .unlockAll) ?? d.unlockAll
-        verticalControl = try c.decodeIfPresent(Bool.self, forKey: .verticalControl) ?? d.verticalControl
     }
 
     static func load() -> GameSettings {
