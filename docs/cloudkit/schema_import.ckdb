@@ -1,0 +1,349 @@
+DEFINE SCHEMA
+
+    RECORD TYPE AppRelease (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        message         STRING,
+        minimumBuild    INT64,
+        GRANT WRITE TO "_creator",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE AquariumNote (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        authorID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        imageAsset      ASSET,
+        imageByteCount  INT64,
+        imageHeight     INT64,
+        imageThumbnail  BYTES,
+        imageWidth      INT64,
+        text            STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BoardPost (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        authorID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        body            STRING,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        imageAsset      ASSET,
+        imageByteCount  INT64,
+        imageHeight     INT64,
+        imageKind       STRING,
+        imageThumbnail  BYTES,
+        imageWidth      INT64,
+        thread          REFERENCE QUERYABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE BoardThread (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        authorID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        lastPostedAt    TIMESTAMP QUERYABLE SORTABLE,
+        title           STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Conversation (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        imageCipher     BYTES,
+        kind            STRING QUERYABLE SEARCHABLE SORTABLE,
+        ownerID         STRING QUERYABLE SEARCHABLE SORTABLE,
+        participantIDs  LIST<STRING> QUERYABLE SEARCHABLE,
+        titleCipher     BYTES,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE ConversationKey (
+        "___createTime"    TIMESTAMP,
+        "___createdBy"     REFERENCE,
+        "___etag"          STRING,
+        "___modTime"       TIMESTAMP,
+        "___modifiedBy"    REFERENCE,
+        "___recordID"      REFERENCE,
+        conversation       REFERENCE QUERYABLE,
+        ephemeralPublicKey BYTES QUERYABLE SORTABLE,
+        recipientID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        wrappedKey         BYTES QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE ConversationLeave (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        conversation    REFERENCE QUERYABLE,
+        leftAt          TIMESTAMP QUERYABLE SORTABLE,
+        userID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Friendship (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        friendID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        ownerID         STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE HorseRaceBet (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        amount          INT64,
+        bettorID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        kind            STRING QUERYABLE SEARCHABLE SORTABLE,
+        raceID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        selections      LIST<INT64>,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE HorseRaceLeverageUse (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        bettorID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        multiplier      INT64,
+        raceID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE HorseRaceResult (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        betIDs          LIST<STRING>,
+        lockedAt        TIMESTAMP QUERYABLE SORTABLE,
+        raceID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        seed            STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE HorseRaceTipster (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        bettorID        STRING,
+        createdAt       TIMESTAMP,
+        raceID          STRING,
+        tier            STRING,
+        tipText         STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE InviteRedemption (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        inviteeID       STRING QUERYABLE SEARCHABLE SORTABLE,
+        inviterHandle   STRING QUERYABLE SEARCHABLE SORTABLE,
+        redeemedAt      TIMESTAMP QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Message (
+        "___createTime"   TIMESTAMP,
+        "___createdBy"    REFERENCE,
+        "___etag"         STRING,
+        "___modTime"      TIMESTAMP,
+        "___modifiedBy"   REFERENCE,
+        "___recordID"     REFERENCE,
+        conversation      REFERENCE QUERYABLE,
+        conversationKey   STRING QUERYABLE SEARCHABLE SORTABLE,
+        mediaAsset        ASSET,
+        participantIDs    LIST<STRING> QUERYABLE SEARCHABLE,
+        payload           BYTES QUERYABLE SORTABLE,
+        senderDisplayName STRING QUERYABLE SEARCHABLE SORTABLE,
+        senderID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        sentAt            TIMESTAMP QUERYABLE SORTABLE,
+        thumbnailCipher   BYTES QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE MessageReaction (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        conversation    REFERENCE QUERYABLE,
+        createdAt       TIMESTAMP QUERYABLE SORTABLE,
+        emojiCipher     BYTES,
+        message         REFERENCE QUERYABLE,
+        userID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    // 石油王の旅(旧 紙飛行機)のランキング. アプリが使うフィールドとインデックスは全部そろっている.
+    // 足したのは "___recordID" の QUERYABLE だけ(CloudKit Console の「Query Records」で記録を一覧するため).
+    RECORD TYPE PaperPlaneScore (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        achievedAt      TIMESTAMP QUERYABLE SORTABLE,
+        appVersion      STRING QUERYABLE SEARCHABLE SORTABLE,
+        courseID        STRING QUERYABLE SEARCHABLE SORTABLE,
+        displayName     STRING QUERYABLE SEARCHABLE SORTABLE,
+        distance        DOUBLE QUERYABLE SORTABLE,
+        flightTime      DOUBLE QUERYABLE SORTABLE,
+        ownerID         STRING QUERYABLE SEARCHABLE SORTABLE,
+        plane           STRING QUERYABLE SEARCHABLE SORTABLE,
+        rings           INT64 QUERYABLE SORTABLE,
+        score           INT64 QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE PlayerWallet (
+        "___createTime"                       TIMESTAMP,
+        "___createdBy"                        REFERENCE,
+        "___etag"                             STRING,
+        "___modTime"                          TIMESTAMP,
+        "___modifiedBy"                       REFERENCE,
+        "___recordID"                         REFERENCE,
+        balance                               INT64 QUERYABLE SORTABLE,
+        bankruptAt                            TIMESTAMP,
+        bankruptFromLeverage                  INT64,
+        hasClaimedLeverageStarterGrant        INT64,
+        hasClearedLeverageBankruptcyChallenge INT64,
+        hasPermanentLeverageTicket            INT64,
+        lastLeverageChallengeAttemptAt        TIMESTAMP,
+        lastRevivalAttemptAt                  TIMESTAMP,
+        leverageTickets                       INT64,
+        ownerID                               STRING QUERYABLE SEARCHABLE SORTABLE,
+        settledGameIDs                        LIST<STRING>,
+        updatedAt                             TIMESTAMP,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE ReadState (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        conversation    REFERENCE QUERYABLE,
+        lastReadAt      TIMESTAMP QUERYABLE SORTABLE,
+        userID          STRING QUERYABLE SEARCHABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE UserProfile (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        avatar          ASSET,
+        avatarByteCount INT64 QUERYABLE SORTABLE,
+        displayName     STRING QUERYABLE SEARCHABLE SORTABLE,
+        handle          STRING QUERYABLE SEARCHABLE SORTABLE,
+        publicKey       BYTES QUERYABLE SORTABLE,
+        updatedAt       TIMESTAMP QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Users (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        roles           LIST<INT64>,
+        GRANT WRITE TO "_creator",
+        GRANT READ TO "_world"
+    );
